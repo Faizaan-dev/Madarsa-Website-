@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="root-path" content="..">
+  <title>Admin Login | Noor e Quraan Academy</title>
+  <meta name="description" content="Administrator login interface for Noor e Quraan Academy (Phase 1 Frontend Demo).">
+  <link rel="icon" type="image/svg+xml" href="../assets/logo/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Playfair+Display:wght@600;700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/variables.css">
+  <link rel="stylesheet" href="../css/style.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+  <link rel="stylesheet" href="../css/dashboard.css">
+  <link rel="stylesheet" href="../css/rtl.css">
+</head>
+<body class="auth-page" data-page="login">
+  <div id="site-header-mount"></div>
+
+  <main id="main-content" class="auth-main">
+    <div class="container" style="display:flex; justify-content:center;">
+      <section class="auth-card">
+        <div class="auth-card__header">
+          <span class="auth-role-badge" data-i18n="portals.adminPortal">Admin Dashboard</span>
+          <h1 style="font-size:1.75rem;" data-i18n="nav.adminLogin">Admin Login</h1>
+          <p style="font-size:0.9rem; color:var(--color-slate);">Noor e Quraan Academy</p>
+        </div>
+
+        <div class="notice-banner" style="font-size:0.82rem;">
+          <span data-i18n="portals.demoWarning">Frontend Phase 1 Demonstration: Real authentication, database persistence, and secure sessions will be connected in Phase 2. No real passwords or private records are stored.</span>
+        </div>
+
+        <form onsubmit="return false;" aria-label="Admin Login Preview Form">
+          <div class="form-group" style="margin-block-end:1rem;">
+            <label for="adm-id" class="form-label">Administrator Username (Phase 2 Field)</label>
+            <input type="text" id="adm-id" class="form-control" value="ADMIN-DEMO" readonly>
+          </div>
+          <div class="form-group" style="margin-block-end:1.25rem;">
+            <label for="adm-pass" class="form-label">Password (Disabled Until Phase 2 Auth)</label>
+            <input type="password" id="adm-pass" class="form-control" placeholder="Authentication pending backend" disabled>
+          </div>
+          <a href="../dashboard/admin/index.html" class="btn btn--gold" style="width:100%;" data-i18n="portals.enterDemo">Enter Demo Dashboard</a>
+        </form>
+
+        <div class="portal-switch">
+          <a href="student.html" data-i18n="nav.studentLogin">Student Login</a>
+          <span>•</span>
+          <a href="teacher.html" data-i18n="nav.teacherLogin">Teacher Login</a>
+          <span>•</span>
+          <a href="../index.html" data-i18n="portals.backHome">Back to Website</a>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="site-footer-mount"></div>
+  <script src="../js/config.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/language.js"></script>
+  <script src="../js/navigation.js"></script>
+  <script src="../js/main.js"></script>
+</body>
+</html>
+

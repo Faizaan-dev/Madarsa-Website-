@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="root-path" content=".">
+  <title>Online Admission Form | Noor e Quraan Academy</title>
+  <meta name="description" content="Submit an online admission enquiry or preview application for Noor e Quraan Academy's online and offline Quranic courses.">
+  <link rel="icon" type="image/svg+xml" href="assets/logo/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Playfair+Display:wght@600;700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/variables.css">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/responsive.css">
+  <link rel="stylesheet" href="css/rtl.css">
+</head>
+<body data-page="admission">
+  <div id="site-header-mount"></div>
+
+  <main id="main-content">
+    <section class="page-banner">
+      <div class="container page-banner__inner">
+        <div class="breadcrumb"><a href="index.html" data-i18n="nav.home">Home</a> <span>/</span> <span data-i18n="nav.admissions">Admissions</span></div>
+        <h1 data-i18n="admissions.title">Begin Your Quranic Journey With Us</h1>
+        <p data-i18n="admissions.subtitle">Explore our 9 courses available in online and offline modes. Submit an enquiry or application form to connect with the academy.</p>
+      </div>
+    </section>
+
+    <section class="section section--ivory pattern-overlay">
+      <div class="container" style="max-width: 920px;">
+        <div class="notice-banner reveal">
+          <div>
+            <strong data-i18n="admissions.statusNotice">Please contact the academy administration to confirm current batch dates, timings, and seat availability.</strong><br>
+            <span data-i18n="admissions.formNotice">Frontend Demonstration Notice: No personal information is transmitted or stored on a server during Phase 1. Live online submission will be activated after backend integration.</span>
+          </div>
+        </div>
+
+        <div id="admission-demo-result" class="notice-banner notice-banner--info" hidden></div>
+
+        <!-- Progress Indicator -->
+        <div class="stepper" aria-label="Admission Form Steps">
+          <div class="stepper__item is-active" data-stepper-idx="0">1. Student Details</div>
+          <div class="stepper__item" data-stepper-idx="1">2. Contact &amp; Address</div>
+          <div class="stepper__item" data-stepper-idx="2">3. Course Preferences</div>
+          <div class="stepper__item" data-stepper-idx="3">4. Background &amp; Consent</div>
+        </div>
+
+        <form id="admission-form" class="card card--arch" novalidate>
+          <!-- Step 1 -->
+          <div data-step-section="0">
+            <h2>1. Student Personal Details</h2>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="adm-fullname" class="form-label">Student Full Name<span class="required-mark">*</span></label>
+                <input type="text" id="adm-fullname" name="fullName" class="form-control" required>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group">
+                <label for="adm-dob" class="form-label">Date of Birth<span class="required-mark">*</span></label>
+                <input type="date" id="adm-dob" name="dob" class="form-control" required>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group">
+                <label for="adm-gender" class="form-label">Gender<span class="required-mark">*</span></label>
+                <select id="adm-gender" name="gender" class="form-control" required>
+                  <option value="">Select gender</option>
+                  <option value="Male">Male / Boy</option>
+                  <option value="Female">Female / Girl</option>
+                </select>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group">
+                <label for="adm-guardian" class="form-label">Parent / Guardian Name (where applicable)</label>
+                <input type="text" id="adm-guardian" name="guardianName" class="form-control">
+                <span class="form-error"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 2 -->
+          <div data-step-section="1" hidden>
+            <h2>2. Contact &amp; Residential Address</h2>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="adm-phone" class="form-label">Contact Number<span class="required-mark">*</span></label>
+                <input type="tel" id="adm-phone" name="phone" class="form-control" required>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group">
+                <label for="adm-whatsapp" class="form-label">WhatsApp Number<span class="required-mark">*</span></label>
+                <input type="tel" id="adm-whatsapp" name="whatsapp" class="form-control" required>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group form-group--full">
+                <label for="adm-email" class="form-label">Email Address<span class="required-mark">*</span></label>
+                <input type="email" id="adm-email" name="email" class="form-control" required>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group form-group--full">
+                <label for="adm-address" class="form-label">Residential Address<span class="required-mark">*</span></label>
+                <input type="text" id="adm-address" name="address" class="form-control" required>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group">
+                <label for="adm-city" class="form-label">City<span class="required-mark">*</span></label>
+                <input type="text" id="adm-city" name="city" class="form-control" required>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group">
+                <label for="adm-state" class="form-label">State<span class="required-mark">*</span></label>
+                <input type="text" id="adm-state" name="state" class="form-control" required>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group form-group--full">
+                <label for="adm-country" class="form-label">Country<span class="required-mark">*</span></label>
+                <input type="text" id="adm-country" name="country" class="form-control" value="India" required>
+                <span class="form-error"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 3 -->
+          <div data-step-section="2" hidden>
+            <h2>3. Course &amp; Schedule Preference</h2>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="adm-course" class="form-label">Selected Course<span class="required-mark">*</span></label>
+                <select id="adm-course" name="course" class="form-control" required>
+                  <option value="">Choose a course</option>
+                  <option value="noorani-qaida">Noorani Qaida</option>
+                  <option value="nazra-quran">Nazra Quran</option>
+                  <option value="hifz-ul-quran">Hifz-ul-Quran</option>
+                  <option value="tajweed">Tajweed</option>
+                  <option value="tafseer-ul-quran">Tafseer-ul-Quran</option>
+                  <option value="aalima-course">Aalima Course</option>
+                  <option value="muballigha-course">Muballigha Course</option>
+                  <option value="40-hadith-course">40 Hadith Course</option>
+                  <option value="deeniyat-islamic-studies">Deeniyat and Islamic Studies</option>
+                </select>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group">
+                <label for="adm-mode" class="form-label">Online or Offline Preference<span class="required-mark">*</span></label>
+                <select id="adm-mode" name="mode" class="form-control" required>
+                  <option value="">Select mode</option>
+                  <option value="Online">Online Classes</option>
+                  <option value="Offline (Rampur Campus)">Offline (Rampur Campus)</option>
+                </select>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group form-group--full">
+                <label for="adm-timing" class="form-label">Preferred Class Timing<span class="required-mark">*</span></label>
+                <select id="adm-timing" name="timing" class="form-control" required>
+                  <option value="">Select preferred time slot (subject to academy confirmation)</option>
+                  <option value="Morning (To Be Confirmed)">Morning (To Be Confirmed)</option>
+                  <option value="Afternoon (To Be Confirmed)">Afternoon (To Be Confirmed)</option>
+                  <option value="Evening (To Be Confirmed)">Evening (To Be Confirmed)</option>
+                  <option value="Flexible / Discuss with Academy">Flexible / Discuss with Academy</option>
+                </select>
+                <span class="form-error"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 4 -->
+          <div data-step-section="3" hidden>
+            <h2>4. Educational Background &amp; Consent</h2>
+            <div class="form-grid">
+              <div class="form-group form-group--full">
+                <label for="adm-prev-edu" class="form-label">Previous Islamic Education</label>
+                <textarea id="adm-prev-edu" name="previousEducation" rows="3" class="form-control" placeholder="e.g., Completed Noorani Qaida, beginner, etc."></textarea>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group form-group--full">
+                <label for="adm-message" class="form-label">Additional Message</label>
+                <textarea id="adm-message" name="message" rows="3" class="form-control"></textarea>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group form-group--full">
+                <label class="form-check">
+                  <input type="checkbox" id="adm-consent" name="consent" required>
+                  <span>I understand that this is a Phase 1 frontend demonstration form, that my entries are previewed locally without server storage, and that official admission confirmation requires contacting Noor e Quraan Academy.</span>
+                </label>
+                <span class="form-error"></span>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; gap:1rem; flex-wrap:wrap; margin-block-start:1.5rem; padding-block-start:1rem; border-block-start:1px solid var(--color-border);">
+            <button type="button" id="adm-prev-btn" class="btn btn--outline" hidden>Previous Step</button>
+            <div style="margin-inline-start: auto; display:flex; gap:0.75rem;">
+              <button type="button" id="adm-next-btn" class="btn btn--primary">Next Step</button>
+              <button type="button" id="adm-preview-btn" class="btn btn--gold" hidden>Preview Application</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <!-- Application Preview Modal -->
+  <div id="admission-preview-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="adm-modal-title">
+    <div class="modal__panel">
+      <div class="modal__header">
+        <h2 id="adm-modal-title" style="margin-block-end:0; font-size:1.3rem;">Admission Application Preview</h2>
+        <button type="button" class="modal__close" data-close-modal aria-label="Close Preview">&times;</button>
+      </div>
+      <div id="admission-preview-body"></div>
+      <div style="display:flex; justify-content:flex-end; gap:0.75rem; margin-block-start:1.25rem;">
+        <button type="button" class="btn btn--outline" data-close-modal>Edit Details</button>
+        <button type="button" id="adm-confirm-demo-btn" class="btn btn--primary">Confirm Demo Preview</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="site-footer-mount"></div>
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/language.js"></script>
+  <script src="js/navigation.js"></script>
+  <script src="js/animations.js"></script>
+  <script src="js/validation.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
+

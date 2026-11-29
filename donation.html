@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="root-path" content=".">
+  <title>Support &amp; Donations | Noor e Quraan Academy</title>
+  <meta name="description" content="Support Islamic and Quranic education at Noor e Quraan Academy. Online payment integration pending.">
+  <link rel="icon" type="image/svg+xml" href="assets/logo/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Playfair+Display:wght@600;700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/variables.css">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/responsive.css">
+  <link rel="stylesheet" href="css/rtl.css">
+</head>
+<body data-page="donation">
+  <div id="site-header-mount"></div>
+
+  <main id="main-content">
+    <section class="page-banner">
+      <div class="container page-banner__inner">
+        <div class="breadcrumb"><a href="index.html" data-i18n="nav.home">Home</a> <span>/</span> <span data-i18n="nav.donations">Donations</span></div>
+        <h1 data-i18n="donation.title">Support Noor e Quraan Academy</h1>
+        <p data-i18n="donation.subtitle">Your voluntary contribution helps nurture Quranic education and learning resources for students.</p>
+      </div>
+    </section>
+
+    <section class="section section--ivory pattern-overlay">
+      <div class="container">
+        <div class="notice-banner reveal">
+          <span data-i18n="donation.pendingNotice">Online Payment Integration Pending: This section is a frontend preview only. Do not send funds here — no live UPI ID, bank details, or payment processing is active yet.</span>
+        </div>
+
+        <div class="grid grid-2" style="align-items: start;">
+          <form id="donation-form" class="card card--arch reveal" novalidate>
+            <label class="form-label" data-i18n="donation.selectAmount">Select Demonstration Amount</label>
+            <div class="amount-chips">
+              <button type="button" class="amount-chip is-active" data-amount-chip="500">₹500</button>
+              <button type="button" class="amount-chip" data-amount-chip="1000">₹1,000</button>
+              <button type="button" class="amount-chip" data-amount-chip="2500">₹2,500</button>
+              <button type="button" class="amount-chip" data-amount-chip="5000">₹5,000</button>
+            </div>
+
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="donation-amount-input" class="form-label" data-i18n="donation.customAmount">Custom Amount (INR)<span class="required-mark">*</span></label>
+                <input type="number" id="donation-amount-input" name="amount" class="form-control" value="500" min="1" required>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group">
+                <label for="donation-purpose" class="form-label" data-i18n="donation.purposeLabel">Contribution Purpose</label>
+                <select id="donation-purpose" name="purpose" class="form-control">
+                  <option value="general">General Academy Support</option>
+                  <option value="resources">Quran &amp; Study Materials</option>
+                  <option value="student-aid">Student Educational Support</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="donation-name" class="form-label" data-i18n="donation.donorName">Donor Full Name<span class="required-mark">*</span></label>
+                <input type="text" id="donation-name" name="donorName" class="form-control" required>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group">
+                <label for="donation-phone" class="form-label" data-i18n="donation.donorPhone">Phone Number<span class="required-mark">*</span></label>
+                <input type="tel" id="donation-phone" name="donorPhone" class="form-control" required>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group form-group--full">
+                <label for="donation-email" class="form-label" data-i18n="donation.donorEmail">Email Address</label>
+                <input type="email" id="donation-email" name="donorEmail" class="form-control">
+                <span class="form-error"></span>
+              </div>
+            </div>
+
+            <div style="margin-block-start: 1rem;">
+              <button type="submit" class="btn btn--gold" data-i18n="donation.btnDonate">Donate Now (Demo Preview)</button>
+            </div>
+            <div id="donation-demo-status" class="notice-banner" hidden style="margin-block-start: 1rem; margin-block-end: 0;"></div>
+          </form>
+
+          <aside class="upi-placeholder-box reveal">
+            <span class="badge badge--gold" style="margin-block-end: 0.75rem;">Payment Gateway Pending</span>
+            <div class="qr-frame" aria-label="QR Code Placeholder">
+              <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM17 17h4v4h-4zM14 20h2"/></svg>
+              <span style="font-size: 0.75rem; font-weight: 600;">QR Code Placeholder</span>
+            </div>
+            <h3>UPI &amp; Bank Details Pending Official Verification</h3>
+            <p style="font-size: 0.9rem; color: var(--color-slate);">
+              For safety and transparency, no placeholder UPI ID or bank account number is generated here. Verified contribution channels will be published after academy confirmation and backend integration.
+            </p>
+            <a href="contact.html" class="btn btn--outline btn--sm">Contact Academy Directly</a>
+          </aside>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="site-footer-mount"></div>
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/language.js"></script>
+  <script src="js/navigation.js"></script>
+  <script src="js/animations.js"></script>
+  <script src="js/validation.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
+

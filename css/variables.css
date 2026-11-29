@@ -1,0 +1,26 @@
+:root {
+  --color-emerald: #063d32;
+  --color-emerald-dark: #032a22;
+  --color-emerald-light: #0d5b49;
+  --color-gold-royal: #c9a35a;
+  --color-gold-light: #e7cf96;
+  --color-gold-dark: #9d7a37;
+  --color-ivory: #faf8f1;
+  --color-ivory-warm: #f3ecdc;
+  --color-white: #ffffff;
+  --color-charcoal: #1f2926;
+  --color-slate: #66736f;
+  --color-border: #ddd8ca;
+  --shadow-sm: 0 4px 14px rgba(17, 59, 48, .08);
+  --shadow-md: 0 14px 36px rgba(17, 59, 48, .12);
+  --shadow-lg: 0 24px 60px rgba(17, 59, 48, .16);
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  --font-heading: 'Playfair Display', Georgia, serif;
+  --font-body: 'Poppins', 'Inter', sans-serif;
+  --font-arabic: 'Amiri', 'Noto Naskh Arabic', serif;
+  --font-urdu: 'Noto Nastaliq Urdu', serif;
+  --container: 1180px;
+  --header-height: 78px;
+}

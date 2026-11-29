@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard/
+Disallow: /login/
+
+# Replace domain when deploying to production
+# Sitemap: https://your-domain.example/sitemap.xml
+

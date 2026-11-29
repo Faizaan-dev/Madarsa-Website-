@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="root-path" content=".">
+  <title>Contact Us | Noor e Quraan Academy</title>
+  <meta name="description" content="Contact Noor e Quraan Academy at Bismillah Colony, near Metro Hospital, Rampur, Uttar Pradesh, India.">
+  <link rel="icon" type="image/svg+xml" href="assets/logo/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Playfair+Display:wght@600;700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/variables.css">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/responsive.css">
+  <link rel="stylesheet" href="css/rtl.css">
+</head>
+<body data-page="contact">
+  <div id="site-header-mount"></div>
+
+  <main id="main-content">
+    <section class="page-banner">
+      <div class="container page-banner__inner">
+        <div class="breadcrumb"><a href="index.html" data-i18n="nav.home">Home</a> <span>/</span> <span data-i18n="nav.contact">Contact Us</span></div>
+        <h1 data-i18n="contact.title">Contact Noor e Quraan Academy</h1>
+        <p data-i18n="contact.subtitle">Reach out for course guidance, online or offline batch timings, and general enquiries.</p>
+      </div>
+    </section>
+
+    <section class="section section--ivory pattern-overlay">
+      <div class="container">
+        <div class="grid grid-2" style="align-items: start;">
+          <div class="card card--arch reveal">
+            <h2 data-i18n="contact.addressTitle">Academy Address</h2>
+            <p style="font-size:1.05rem;" data-i18n="contact.addressFull">
+              Noor e Quraan Academy, Bismillah Colony, near Metro Hospital, Rampur, Uttar Pradesh, India
+            </p>
+            <div class="table-wrap" style="margin-block: 1.25rem;">
+              <table class="data-table" style="min-width:100%;">
+                <tbody>
+                  <tr><th data-i18n="contact.phoneLabel">Phone Number</th><td>+91 XXXXX XXXXX (Placeholder)</td></tr>
+                  <tr><th data-i18n="contact.whatsappLabel">WhatsApp</th><td>+91 XXXXX XXXXX (Pending Verification)</td></tr>
+                  <tr><th data-i18n="contact.emailLabel">Email Address</th><td>contact@noor-e-quraan-academy.example (Placeholder)</td></tr>
+                  <tr><th>Academy Head</th><td>Seema Bi</td></tr>
+                  <tr><th>Learning Modes</th><td>Online and Offline</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p style="font-size:0.85rem; color:var(--color-slate);">
+              Location uses an address search link rather than an unverified GPS pin until exact map coordinates are confirmed.
+            </p>
+            <a href="https://www.google.com/maps/search/?api=1&query=Bismillah+Colony+near+Metro+Hospital+Rampur+Uttar+Pradesh+India" target="_blank" rel="noopener noreferrer" class="btn btn--primary" data-i18n="contact.btnDirections">
+              Get Directions (Google Maps Search)
+            </a>
+          </div>
+
+          <form id="contact-form" class="card reveal" novalidate>
+            <h2 data-i18n="contact.formTitle">Send a Message</h2>
+            <div class="notice-banner" style="margin-block-end:1rem;">
+              <span>Phase 1 Frontend Demo: Contact form validates input locally. Email/WhatsApp backend delivery will be wired in Phase 2.</span>
+            </div>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="contact-name" class="form-label">Full Name<span class="required-mark">*</span></label>
+                <input type="text" id="contact-name" name="name" class="form-control" required>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group">
+                <label for="contact-phone" class="form-label">Phone / WhatsApp<span class="required-mark">*</span></label>
+                <input type="tel" id="contact-phone" name="phone" class="form-control" required>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group form-group--full">
+                <label for="contact-email" class="form-label">Email Address</label>
+                <input type="email" id="contact-email" name="email" class="form-control">
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group form-group--full">
+                <label for="contact-subject" class="form-label">Subject<span class="required-mark">*</span></label>
+                <input type="text" id="contact-subject" name="subject" class="form-control" required>
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group form-group--full">
+                <label for="contact-message" class="form-label">Message<span class="required-mark">*</span></label>
+                <textarea id="contact-message" name="message" rows="4" class="form-control" required></textarea>
+                <span class="form-error"></span>
+              </div>
+            </div>
+            <div style="margin-block-start:1rem;">
+              <button type="submit" class="btn btn--primary" data-i18n="contact.btnSend">Send Message (Demo)</button>
+            </div>
+            <div id="contact-form-status" class="notice-banner notice-banner--info" hidden style="margin-block-start:1rem; margin-block-end:0;"></div>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="site-footer-mount"></div>
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/language.js"></script>
+  <script src="js/navigation.js"></script>
+  <script src="js/animations.js"></script>
+  <script src="js/validation.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
+

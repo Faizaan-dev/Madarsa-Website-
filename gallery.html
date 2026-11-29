@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="root-path" content=".">
+  <title>Photo &amp; Video Gallery | Noor e Quraan Academy</title>
+  <meta name="description" content="Media placeholders and lightbox preview gallery for Noor e Quraan Academy.">
+  <link rel="icon" type="image/svg+xml" href="assets/logo/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Playfair+Display:wght@600;700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/variables.css">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/responsive.css">
+  <link rel="stylesheet" href="css/rtl.css">
+</head>
+<body data-page="gallery">
+  <div id="site-header-mount"></div>
+
+  <main id="main-content">
+    <section class="page-banner">
+      <div class="container page-banner__inner">
+        <div class="breadcrumb"><a href="index.html" data-i18n="nav.home">Home</a> <span>/</span> <span data-i18n="nav.gallery">Gallery</span></div>
+        <h1 data-i18n="gallery.title">Photo &amp; Video Gallery</h1>
+        <p data-i18n="gallery.subtitle">Media slots prepared for official academy photographs and educational video highlights.</p>
+      </div>
+    </section>
+
+    <section class="section section--ivory pattern-overlay">
+      <div class="container">
+        <div class="notice-banner reveal">
+          <span data-i18n="gallery.demoAlert">Media Placeholders: Official photographs and videos of Noor e Quraan Academy will be added here once supplied.</span>
+        </div>
+
+        <div class="filter-bar">
+          <button type="button" class="filter-pill is-active" data-gallery-filter="all">All Media</button>
+          <button type="button" class="filter-pill" data-gallery-filter="campus">Campus</button>
+          <button type="button" class="filter-pill" data-gallery-filter="classes">Classrooms</button>
+          <button type="button" class="filter-pill" data-gallery-filter="online">Online Learning</button>
+          <button type="button" class="filter-pill" data-gallery-filter="academics">Academics</button>
+          <button type="button" class="filter-pill" data-gallery-filter="events">Events</button>
+        </div>
+
+        <h2 style="margin-block-end: 1.15rem;">Photo Gallery (Click any image for Full-Screen Lightbox)</h2>
+        <div id="gallery-photo-grid" class="grid grid-3" style="margin-block-end: 3.5rem;"></div>
+
+        <h2 style="margin-block-end: 1.15rem;">Video Gallery Placeholders</h2>
+        <div id="gallery-video-grid" class="grid grid-3"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="gallery-lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Image Preview Lightbox">
+    <div class="lightbox__dialog">
+      <img id="lightbox-img" src="" alt="" class="lightbox__img">
+      <div class="lightbox__footer">
+        <div>
+          <strong id="lightbox-title"></strong>
+          <div id="lightbox-caption" style="font-size:0.82rem; color:var(--color-slate);"></div>
+        </div>
+        <div style="display:flex; gap:0.5rem;">
+          <button type="button" id="lightbox-prev" class="btn btn--sm btn--outline">Prev</button>
+          <button type="button" id="lightbox-next" class="btn btn--sm btn--outline">Next</button>
+          <button type="button" id="lightbox-close" class="btn btn--sm btn--primary">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="site-footer-mount"></div>
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/language.js"></script>
+  <script src="js/navigation.js"></script>
+  <script src="js/animations.js"></script>
+  <script src="js/gallery.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
+
