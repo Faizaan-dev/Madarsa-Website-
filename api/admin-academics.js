@@ -518,5 +518,146 @@ export default withHandler(async function handler(req, res) {
     return sendJson(res, 200, { ok: true, auditLogs: logs });
   }
 
+  // --- LOGIN ACTIVITY ---
+  if (resource === 'login-activity' && req.method === 'GET') {
+    const activity = await db.findAll('login_activity', {}, { orderBy: 'created_at', ascending: false, limit: 100 });
+    return sendJson(res, 200, { ok: true, activity });
+  }
+
+  // --- WEEKLY TIMETABLE (class_schedules) ---
+  if (resource === 'timetable') {
+    if (req.method === 'GET') {
+      const [schedules, batches, courses, teachers] = await Promise.all([
+        db.findAll('class_schedules', {}, { orderBy: 'created_at', ascending: false }),
+        db.findAll('batches'),
+        db.findAll('courses'),
+        db.findAll('teachers'),
+      ]);
+      const bMap = Object.fromEntries(batches.map((b) => [b.id, b.name]));
+      const cMap = Object.fromEntries(courses.map((c) => [c.id, c.name]));
+      const tMap = Object.fromEntries(teachers.map((t) => [t.id, t.full_name]));
+      return sendJson(res, 200, {
+        ok: true,
+        timetable: schedules.map((s) => ({
+          ...s,
+          batchName: bMap[s.batch_id] || 'Unknown',
+          courseName: cMap[s.course_id] || 'Unknown',
+          teacherName: tMap[s.teacher_id] || 'Unassigned',
+        })),
+      });
+    }
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const batch = await db.findOne('batches', { id: body.batchId });
+      if (!batch) return sendError(res, 404, 'Batch not found.');
+      const created = await db.insert('class_schedules', {
+        batch_id: batch.id,
+        course_id: batch.course_id,
+        teacher_id: body.teacherId || batch.teacher_id,
+        title: String(body.title || batch.name).trim(),
+        day_of_week: String(body.dayOfWeek || 'Monday').trim(),
+        start_time: String(body.startTime || batch.start_time).trim(),
+        end_time: String(body.endTime || batch.end_time).trim(),
+        timezone: 'Asia/Kolkata',
+        meet_link: body.meetLink || batch.meet_link || null,
+        is_active: true,
+      });
+      return sendJson(res, 201, { ok: true, schedule: created });
+    }
+    if (req.method === 'DELETE') {
+      const id = q.id || (await readJsonBody(req)).id;
+      if (!id) return sendError(res, 400, 'Schedule ID is required.');
+      await db.remove('class_schedules', { id });
+      return sendJson(res, 200, { ok: true });
+    }
+  }
+
+  // --- CERTIFICATES ---
+  if (resource === 'certificates') {
+    if (req.method === 'GET') {
+      const [certs, students, courses] = await Promise.all([
+        db.findAll('certificates', {}, { orderBy: 'created_at', ascending: false }),
+        db.findAll('students'),
+        db.findAll('courses'),
+      ]);
+      const sMap = Object.fromEntries(students.map((s) => [s.id, s]));
+      const cMap = Object.fromEntries(courses.map((c) => [c.id, c.name]));
+      return sendJson(res, 200, {
+        ok: true,
+        certificates: certs.map((c) => ({
+          ...c,
+          studentName: sMap[c.student_id]?.full_name || 'Unknown',
+          studentCode: sMap[c.student_id]?.student_code || '',
+          courseName: cMap[c.course_id] || 'General',
+        })),
+      });
+    }
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const stu = await db.findOne('students', { id: body.studentId });
+      if (!stu) return sendError(res, 404, 'Student not found.');
+      const certCode = await db.nextCode('NQA-CERT');
+      const cert = await db.insert('certificates', {
+        certificate_code: certCode,
+        student_id: stu.id,
+        course_id: body.courseId || stu.course_id || null,
+        title: String(body.title || 'Course Completion Certificate').trim(),
+        remarks: body.remarks || null,
+        issued_date: body.issuedDate || todayKolkataDate(),
+        status: 'issued',
+        issued_by: ctx.userId,
+      });
+      if (stu.user_id) {
+        await db.insert('notifications', {
+          user_id: stu.user_id,
+          title: `Certificate Issued (${certCode})`,
+          message: `Your certificate "${cert.title}" is now available in your Student Dashboard.`,
+          category: 'General',
+          is_read: false,
+        });
+      }
+      await writeAuditLog({ actorUserId: ctx.userId, actorRole: ctx.role, action: 'certificate_issued', entityType: 'certificates', entityId: cert.id, details: { certCode }, req });
+      return sendJson(res, 201, { ok: true, certificate: cert });
+    }
+    if (req.method === 'PATCH') {
+      const body = await readJsonBody(req);
+      if (!body.id) return sendError(res, 400, 'Certificate ID is required.');
+      const nextStatus = body.status === 'revoked' ? 'revoked' : 'issued';
+      const [updated] = await db.update('certificates', { id: body.id }, { status: nextStatus });
+      await writeAuditLog({ actorUserId: ctx.userId, actorRole: ctx.role, action: `certificate_${nextStatus}`, entityType: 'certificates', entityId: body.id, req });
+      return sendJson(res, 200, { ok: true, certificate: updated });
+    }
+  }
+
+  // --- STUDENT FEEDBACK ---
+  if (resource === 'feedback') {
+    if (req.method === 'GET') {
+      const [items, students] = await Promise.all([
+        db.findAll('student_feedback', {}, { orderBy: 'created_at', ascending: false }),
+        db.findAll('students'),
+      ]);
+      const sMap = Object.fromEntries(students.map((s) => [s.id, s]));
+      return sendJson(res, 200, {
+        ok: true,
+        feedback: items.map((f) => ({
+          ...f,
+          studentName: sMap[f.student_id]?.full_name || 'Student',
+          studentCode: sMap[f.student_id]?.student_code || '',
+        })),
+      });
+    }
+    if (req.method === 'PATCH') {
+      const body = await readJsonBody(req);
+      if (!body.id) return sendError(res, 400, 'Feedback ID is required.');
+      const status = ['New', 'Reviewed', 'Resolved'].includes(body.status) ? body.status : 'Reviewed';
+      const [updated] = await db.update('student_feedback', { id: body.id }, {
+        status,
+        admin_response: body.adminResponse || null,
+        responded_by: ctx.userId,
+      });
+      return sendJson(res, 200, { ok: true, feedback: updated });
+    }
+  }
+
   return sendError(res, 400, 'Unknown admin-academics resource.');
 });

@@ -47,12 +47,14 @@ export default withHandler(async function handler(req, res) {
       appMode: cfg.appMode,
       user: {
         id: ctx.userId,
+        sessionId: ctx.sessionId,
         email: ctx.email,
         fullName: ctx.fullName,
         role: ctx.role,
         code,
         mustChangePassword: ctx.mustChangePassword,
         preferredLanguage: ctx.preferredLanguage,
+        teacherPermissions: ctx.teacherPermissions || undefined,
       },
     });
   }
@@ -70,7 +72,9 @@ export default withHandler(async function handler(req, res) {
       return sendError(res, 400, parsed.error.issues[0]?.message || 'Invalid login input.');
     }
 
-    const ipKey = `login:${hashIp(getClientIp(req))}:${parsed.data.identifier.toLowerCase()}`;
+    const ipHash = hashIp(getClientIp(req));
+    const userAgent = String(req.headers?.['user-agent'] || '').slice(0, 240);
+    const ipKey = `login:${ipHash}:${parsed.data.identifier.toLowerCase()}`;
     const rl = checkMemoryRateLimit(ipKey, 8, 15 * 60 * 1000);
     if (!rl.allowed) {
       res.setHeader('Retry-After', String(rl.retryAfterSec));
@@ -84,6 +88,15 @@ export default withHandler(async function handler(req, res) {
     });
 
     if (!result.ok) {
+      await db.insert('login_activity', {
+        identifier: parsed.data.identifier,
+        role: parsed.data.portalRole || null,
+        success: false,
+        failure_reason: result.code,
+        ip_hash: ipHash,
+        user_agent: userAgent,
+      }).catch(() => {});
+
       await writeAuditLog({
         actorRole: 'anonymous',
         action: 'login_failed',
@@ -96,8 +109,29 @@ export default withHandler(async function handler(req, res) {
     }
 
     clearMemoryRateLimit(ipKey);
-    const token = signSessionToken({ sub: result.user.id, role: result.role });
-    setSessionCookie(res, token);
+    const ttlSeconds = parsed.data.rememberMe ? 30 * 24 * 60 * 60 : 12 * 60 * 60;
+    const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+
+    const sessionRow = await db.insert('user_sessions', {
+      user_id: result.user.id,
+      role: result.role,
+      remember_me: Boolean(parsed.data.rememberMe),
+      ip_hash: ipHash,
+      user_agent: userAgent,
+      expires_at: expiresAt,
+    });
+
+    await db.insert('login_activity', {
+      user_id: result.user.id,
+      identifier: parsed.data.identifier,
+      role: result.role,
+      success: true,
+      ip_hash: ipHash,
+      user_agent: userAgent,
+    }).catch(() => {});
+
+    const token = signSessionToken({ sub: result.user.id, sid: sessionRow.id, role: result.role }, ttlSeconds);
+    setSessionCookie(res, token, ttlSeconds);
 
     await writeAuditLog({
       actorUserId: result.user.id,
@@ -105,6 +139,7 @@ export default withHandler(async function handler(req, res) {
       action: 'login_success',
       entityType: 'auth',
       entityId: result.user.id,
+      details: { rememberMe: Boolean(parsed.data.rememberMe), sessionId: sessionRow.id },
       req,
     });
 
@@ -132,6 +167,11 @@ export default withHandler(async function handler(req, res) {
     const ctx = await getSessionContext(req);
     clearSessionCookie(res);
     if (ctx) {
+      if (body.allSessions) {
+        await db.update('user_sessions', { user_id: ctx.userId, revoked_at: null }, { revoked_at: new Date().toISOString() });
+      } else if (ctx.sessionId) {
+        await db.update('user_sessions', { id: ctx.sessionId }, { revoked_at: new Date().toISOString() });
+      }
       await writeAuditLog({
         actorUserId: ctx.userId,
         actorRole: ctx.role,
@@ -141,7 +181,7 @@ export default withHandler(async function handler(req, res) {
         req,
       });
     }
-    return sendJson(res, 200, { ok: true });
+    return sendJson(res, 200, { ok: true, redirectTo: '/login/index.html' });
   }
 
   if (postAction === 'change-password') {
@@ -171,6 +211,14 @@ export default withHandler(async function handler(req, res) {
       newPassword: parsed.data.newPassword,
       mustChangePassword: false,
     });
+
+    // Invalidate any other active sessions on password change
+    const allSess = await db.findAll('user_sessions', { user_id: ctx.userId, revoked_at: null });
+    for (const s of allSess) {
+      if (s.id !== ctx.sessionId) {
+        await db.update('user_sessions', { id: s.id }, { revoked_at: new Date().toISOString() });
+      }
+    }
 
     await writeAuditLog({
       actorUserId: ctx.userId,
@@ -225,6 +273,9 @@ export default withHandler(async function handler(req, res) {
     if (!resConsume.ok) {
       return sendError(res, 400, resConsume.error);
     }
+
+    // Revoke all existing sessions for security
+    await db.update('user_sessions', { user_id: resConsume.userId, revoked_at: null }, { revoked_at: new Date().toISOString() });
 
     await writeAuditLog({
       actorUserId: resConsume.userId,

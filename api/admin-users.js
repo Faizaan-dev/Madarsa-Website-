@@ -188,6 +188,7 @@ export default withHandler(async function handler(req, res) {
         if (!student.user_id) return sendError(res, 400, 'Student has no linked login account.');
         const tempPassword = generateSecureTempPassword();
         await db.authSetPassword({ userId: student.user_id, newPassword: tempPassword, mustChangePassword: true });
+        await db.update('user_sessions', { user_id: student.user_id, revoked_at: null }, { revoked_at: new Date().toISOString() });
         await writeAuditLog({
           actorUserId: ctx.userId,
           actorRole: ctx.role,
@@ -204,6 +205,9 @@ export default withHandler(async function handler(req, res) {
         await db.update('students', { id }, { status: nextStatus });
         if (student.user_id) {
           await db.update('profiles', { id: student.user_id }, { is_active: nextStatus === 'active' });
+          if (nextStatus !== 'active') {
+            await db.update('user_sessions', { user_id: student.user_id, revoked_at: null }, { revoked_at: new Date().toISOString() });
+          }
         }
         await writeAuditLog({
           actorUserId: ctx.userId,
@@ -215,6 +219,21 @@ export default withHandler(async function handler(req, res) {
           req,
         });
         return sendJson(res, 200, { ok: true, status: nextStatus });
+      }
+
+      if (action === 'update-id-card') {
+        const cardStatus = ['active', 'suspended', 'pending'].includes(body.idCardStatus) ? body.idCardStatus : 'active';
+        const [updated] = await db.update('students', { id }, { id_card_status: cardStatus });
+        await writeAuditLog({
+          actorUserId: ctx.userId,
+          actorRole: ctx.role,
+          action: 'student_id_card_updated',
+          entityType: 'students',
+          entityId: id,
+          details: { idCardStatus: cardStatus },
+          req,
+        });
+        return sendJson(res, 200, { ok: true, student: updated });
       }
 
       if (action === 'transfer-batch') {
@@ -306,12 +325,14 @@ export default withHandler(async function handler(req, res) {
   // --- TEACHERS ---
   if (resource === 'teachers') {
     if (req.method === 'GET') {
-      const [teachers, batches, assignments, sessions] = await Promise.all([
+      const [teachers, batches, assignments, sessions, permsRows] = await Promise.all([
         db.findAll('teachers', {}, { orderBy: 'created_at', ascending: true }),
         db.findAll('batches'),
         db.findAll('teacher_batch_assignments'),
         db.findAll('class_sessions'),
+        db.findAll('teacher_permissions'),
       ]);
+      const permMap = Object.fromEntries(permsRows.map((p) => [p.teacher_id, p]));
       const enriched = teachers.map((t) => {
         const tBatches = batches.filter(
           (b) => b.teacher_id === t.id || assignments.some((a) => a.teacher_id === t.id && a.batch_id === b.id)
@@ -321,6 +342,14 @@ export default withHandler(async function handler(req, res) {
           ...t,
           assignedBatches: tBatches.map((b) => ({ id: b.id, name: b.name, batch_code: b.batch_code })),
           sessionsCount: tSessions.length,
+          permissions: permMap[t.id] || {
+            can_edit_attendance: true,
+            can_delete_own_homework: true,
+            can_publish_exam_results: true,
+            can_manage_class_links: true,
+            can_approve_admissions: false,
+            can_issue_certificates: false,
+          },
         };
       });
       return sendJson(res, 200, { ok: true, teachers: enriched });
@@ -411,6 +440,7 @@ export default withHandler(async function handler(req, res) {
         if (!teacher.user_id) return sendError(res, 400, 'Teacher has no linked login account.');
         const tempPassword = generateSecureTempPassword();
         await db.authSetPassword({ userId: teacher.user_id, newPassword: tempPassword, mustChangePassword: true });
+        await db.update('user_sessions', { user_id: teacher.user_id, revoked_at: null }, { revoked_at: new Date().toISOString() });
         return sendJson(res, 200, { ok: true, tempPassword, teacherCode: teacher.teacher_code });
       }
 
@@ -419,8 +449,35 @@ export default withHandler(async function handler(req, res) {
         await db.update('teachers', { id }, { status: nextStatus });
         if (teacher.user_id) {
           await db.update('profiles', { id: teacher.user_id }, { is_active: nextStatus === 'active' });
+          if (nextStatus !== 'active') {
+            await db.update('user_sessions', { user_id: teacher.user_id, revoked_at: null }, { revoked_at: new Date().toISOString() });
+          }
         }
         return sendJson(res, 200, { ok: true, status: nextStatus });
+      }
+
+      if (action === 'update-permissions') {
+        const perms = await db.upsert('teacher_permissions', {
+          teacher_id: id,
+          can_edit_attendance: Boolean(body.can_edit_attendance ?? true),
+          can_delete_own_homework: Boolean(body.can_delete_own_homework ?? true),
+          can_publish_exam_results: Boolean(body.can_publish_exam_results ?? true),
+          can_manage_class_links: Boolean(body.can_manage_class_links ?? true),
+          can_approve_admissions: Boolean(body.can_approve_admissions ?? false),
+          can_issue_certificates: Boolean(body.can_issue_certificates ?? false),
+          updated_by: ctx.userId,
+          updated_at: new Date().toISOString(),
+        }, 'teacher_id');
+        await writeAuditLog({
+          actorUserId: ctx.userId,
+          actorRole: ctx.role,
+          action: 'teacher_permissions_updated',
+          entityType: 'teacher_permissions',
+          entityId: id,
+          details: perms,
+          req,
+        });
+        return sendJson(res, 200, { ok: true, permissions: perms });
       }
 
       if (action === 'assign-batches') {

@@ -33,6 +33,7 @@ async function loadTab(tab) {
       case 'academics': return await renderAcademics(mount);
       case 'fees': return await renderFees(mount);
       case 'notices': return await renderNotices(mount);
+      case 'feedback': return await renderFeedback(mount);
       case 'account':
         mount.innerHTML = NQA_DASHBOARD.renderAccountSettingsPanel(currentUser);
         NQA_DASHBOARD.bindAccountSettingsForm();
@@ -69,6 +70,8 @@ async function renderOverview(mount) {
             <tr><th>Assigned Batch</th><td>${esc(data.assignedBatch?.name || 'Not Assigned')}</td></tr>
             <tr><th>Assigned Teacher</th><td>${esc(data.assignedTeacher?.fullName || 'To Be Assigned')}</td></tr>
             <tr><th>Class Schedule (IST)</th><td>${data.assignedBatch ? `${esc(data.assignedBatch.classDays)} • ${esc(data.assignedBatch.startTime)}–${esc(data.assignedBatch.endTime)}` : '—'}</td></tr>
+            <tr><th>Admission Status</th><td>${statusBadge(p.admissionStatus || 'Approved')} ${p.admissionCode ? `<small>(${esc(p.admissionCode)})</small>` : ''}</td></tr>
+            <tr><th>ID Card Status</th><td>${statusBadge(p.idCardStatus || 'active')}</td></tr>
             <tr><th>Google Meet</th><td>${data.assignedBatch?.meetLink ? `<a href="${esc(data.assignedBatch.meetLink)}" target="_blank" rel="noopener noreferrer" class="btn btn--sm btn--primary">Join Batch Google Meet</a>` : 'Not configured yet'}</td></tr>
           </tbody>
         </table>
@@ -105,6 +108,18 @@ async function renderOverview(mount) {
         </table>
       </section>
     </div>
+    <section class="dashboard-panel">
+      <div class="dashboard-panel__header"><h2>Weekly Class Timetable (IST)</h2></div>
+      <div class="dashboard-table"><table class="data-table">
+        <thead><tr><th>Day</th><th>Class</th><th>Time (IST)</th><th>Join</th></tr></thead>
+        <tbody>${(data.timetable || []).map((t) => `<tr>
+          <td><strong>${esc(t.day_of_week)}</strong></td>
+          <td>${esc(t.title)}</td>
+          <td>${esc(t.start_time)}–${esc(t.end_time)}</td>
+          <td>${t.meet_link ? `<a href="${esc(t.meet_link)}" target="_blank" rel="noopener noreferrer" class="btn btn--sm btn--outline">Meet</a>` : '—'}</td>
+        </tr>`).join('') || '<tr><td colspan="4">Timetable follows your batch schedule above.</td></tr>'}</tbody>
+      </table></div>
+    </section>
     ${NQA_DASHBOARD.renderHelpSupportCard()}`;
 }
 
@@ -230,35 +245,33 @@ async function renderAcademics(mount) {
     </section>
 
     <section class="dashboard-panel">
-      <div class="dashboard-panel__header"><h2>Test Marks &amp; Results</h2></div>
+      <div class="dashboard-panel__header"><h2>Examinations &amp; Results</h2></div>
       <div class="dashboard-table"><table class="data-table">
-        <thead><tr><th>Test</th><th>Date</th><th>Obtained Marks</th><th>Max Marks</th><th>Remarks</th></tr></thead>
+        <thead><tr><th>Exam</th><th>Date &amp; Duration</th><th>Status</th><th>Score / Result</th><th>Action</th></tr></thead>
         <tbody>${res.tests.map((t) => `<tr>
-          <td><strong>${esc(t.title)}</strong></td>
-          <td>${esc(t.test_date)}</td>
-          <td><strong>${t.myResult ? t.myResult.obtained_marks : 'Pending'}</strong></td>
-          <td>${t.max_marks}</td>
-          <td>${esc(t.myResult?.remarks || '—')}</td>
-        </tr>`).join('') || '<tr><td colspan="5">No tests available.</td></tr>'}</tbody>
+          <td><strong>${esc(t.title)}</strong><br><small>${esc(t.exam_type || 'mixed')} • Max ${t.max_marks}</small></td>
+          <td>${esc(t.test_date)} ${esc(t.scheduled_time || '')}<br><small>${t.duration_minutes || 30} mins</small></td>
+          <td>${statusBadge(t.status)}</td>
+          <td><strong>${t.status === 'Published' && t.myResult ? `${t.myResult.obtained_marks} / ${t.max_marks}` : (t.myAttempt ? 'Submitted (Awaiting Publication)' : 'Not Attempted')}</strong><br><small>${t.status === 'Published' ? esc(t.myResult?.remarks || '') : ''}</small></td>
+          <td>${!t.myAttempt && t.questions?.length ? `<button type="button" class="btn btn--sm btn--primary" data-attempt-exam="${t.id}">Attempt Exam</button>` : (t.myAttempt ? statusBadge(t.myAttempt.status) : '—')}</td>
+        </tr>`).join('') || '<tr><td colspan="5">No examinations available.</td></tr>'}</tbody>
       </table></div>
     </section>
 
     <section class="dashboard-panel">
       <div class="dashboard-panel__header">
-        <h2>Digital Enrollment &amp; Progress Certificate</h2>
-        <button type="button" class="btn btn--sm btn--outline no-print" onclick="window.print()">Print Certificate</button>
+        <h2>My Approved Certificates (${(res.certificates || []).length})</h2>
       </div>
-      <div class="card card--arch" style="text-align:center;background:linear-gradient(180deg,#fff,var(--color-ivory));border:2px solid var(--color-gold-royal);">
+      ${(res.certificates || []).length ? res.certificates.map((cert) => `
+      <div class="card card--arch" style="text-align:center;background:linear-gradient(180deg,#fff,var(--color-ivory));border:2px solid var(--color-gold-royal);margin-bottom:1rem;">
         <div class="nav__logo" style="margin:0 auto 0.65rem;" aria-hidden="true">نور</div>
         <h3 style="margin:0;font-size:1.35rem;">Noor e Quraan Academy</h3>
-        <p style="margin:0.2rem 0 0.85rem;font-size:0.84rem;color:var(--color-slate);">Certificate of Active Enrollment &amp; Academic Progress</p>
+        <p style="margin:0.2rem 0 0.75rem;font-size:0.84rem;color:var(--color-slate);">Certificate ID: <strong>${esc(cert.certificate_code)}</strong></p>
         <p style="margin:0.35rem 0;">This certifies that <strong>${esc(overviewCache?.profile?.fullName || currentUser.fullName)}</strong> (Student ID: <strong>${esc(overviewCache?.profile?.studentCode || currentUser.code || '')}</strong>)</p>
-        <p style="margin:0.35rem 0;">is enrolled in <strong>${esc(overviewCache?.enrolledCourse?.name || 'Islamic & Quranic Studies')}</strong>.</p>
-        <p style="margin:0.85rem 0 0;font-size:0.8rem;color:var(--color-slate);">
-          Principal: Seema Bi • <span data-contact-address>${esc(NQA_CONTACT.get().address)}</span><br>
-          Phone: <span data-contact-phone>${esc(NQA_CONTACT.get().phone)}</span> • Email: <span data-contact-email>${esc(NQA_CONTACT.get().email)}</span>
-        </p>
-      </div>
+        <p style="margin:0.35rem 0;">has earned <strong>${esc(cert.title)}</strong> (${esc(cert.courseName)}).</p>
+        <p style="margin:0.35rem 0;font-size:0.82rem;">Issued on: ${esc(cert.issued_date)} ${cert.remarks ? '• ' + esc(cert.remarks) : ''}</p>
+        <button type="button" class="btn btn--sm btn--outline no-print" onclick="window.print()" style="margin-top:0.5rem;">Download / Print Certificate</button>
+      </div>`).join('') : '<div class="empty-state">No certificates issued yet. Approved certificates from administration will appear here.</div>'}
     </section>
 
     <section class="dashboard-panel">
@@ -272,6 +285,75 @@ async function renderAcademics(mount) {
         </tr>`).join('') || '<tr><td colspan="3">No study materials shared yet.</td></tr>'}</tbody>
       </table></div>
     </section>`;
+
+  mount.querySelectorAll('[data-attempt-exam]').forEach((btn) => btn.addEventListener('click', () => {
+    const exam = res.tests.find((t) => t.id === btn.dataset.attemptExam);
+    if (!exam) return;
+    openModal(`Attempt Exam — ${exam.title} (${exam.duration_minutes || 30} mins)`, `<form id="stu-exam-attempt-form" class="grid" style="gap:1rem;">
+      ${(exam.questions || []).map((qn, idx) => `<div class="card" style="padding:0.85rem;">
+        <p style="margin:0 0 0.5rem;"><strong>Q${idx + 1} (${qn.marks} marks):</strong> ${esc(qn.question_text)}</p>
+        ${qn.question_type === 'mcq'
+          ? (qn.options_json || []).map((opt) => `<label class="form-check" style="margin:0.25rem 0;"><input type="radio" name="q_${qn.id}" value="${esc(opt)}" required><span>${esc(opt)}</span></label>`).join('')
+          : `<textarea name="q_${qn.id}" rows="3" class="form-control" placeholder="Write your answer..." required></textarea>`}
+      </div>`).join('')}
+      <button type="submit" class="btn btn--primary">Submit Examination</button>
+    </form>`);
+    document.getElementById('stu-exam-attempt-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const answers = {};
+      for (const qn of exam.questions || []) {
+        answers[qn.id] = fd.get(`q_${qn.id}`) || '';
+      }
+      try {
+        await NQA_API.request('/api/student?resource=academics', {
+          method: 'POST',
+          body: { testId: exam.id, answers },
+        });
+        closeModal();
+        toast('Examination submitted!');
+        await renderAcademics(mount);
+      } catch (err) { toast(err.message, 'error'); }
+    });
+  }));
+}
+
+async function renderFeedback(mount) {
+  const res = await NQA_API.request('/api/student?resource=feedback');
+  mount.innerHTML = `
+    <div class="grid grid-2" style="align-items:start;">
+      <section class="dashboard-panel" style="margin-top:0;">
+        <div class="dashboard-panel__header"><h2>Submit Feedback</h2></div>
+        <form id="stu-feedback-form" class="grid" style="gap:0.75rem;">
+          <div class="form-group"><label class="form-label">Category</label>
+            <select name="category" class="form-control"><option>General</option><option>Class &amp; Teacher</option><option>Technical Support</option><option>Suggestion</option></select>
+          </div>
+          <div class="form-group"><label class="form-label">Subject*</label><input name="subject" class="form-control" required></div>
+          <div class="form-group"><label class="form-label">Rating (1-5)</label><input name="rating" type="number" min="1" max="5" value="5" class="form-control"></div>
+          <div class="form-group"><label class="form-label">Message*</label><textarea name="message" rows="3" class="form-control" required></textarea></div>
+          <button type="submit" class="btn btn--primary">Submit Feedback</button>
+        </form>
+      </section>
+      <section class="dashboard-panel" style="margin-top:0;">
+        <div class="dashboard-panel__header"><h2>My Previous Feedback</h2></div>
+        <div class="grid" style="gap:0.65rem;">
+          ${(res.feedback || []).map((f) => `<article class="card">
+            <div style="display:flex;justify-content:space-between;"><strong>${esc(f.subject)}</strong>${statusBadge(f.status)}</div>
+            <p class="card__text" style="margin:0.3rem 0;">${esc(f.message)}</p>
+            ${f.admin_response ? `<div class="notice-banner notice-banner--info" style="margin-top:0.4rem;"><strong>Admin Reply:</strong> ${esc(f.admin_response)}</div>` : ''}
+          </article>`).join('') || '<div class="empty-state">No feedback submitted yet.</div>'}
+        </div>
+      </section>
+    </div>
+    ${NQA_DASHBOARD.renderHelpSupportCard()}`;
+  document.getElementById('stu-feedback-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await NQA_API.request('/api/student?resource=feedback', { method: 'POST', body: Object.fromEntries(new FormData(e.target).entries()) });
+      toast('Feedback submitted. Thank you!');
+      await renderFeedback(mount);
+    } catch (err) { toast(err.message, 'error'); }
+  });
 }
 
 async function renderFees(mount) {

@@ -30,11 +30,12 @@ export default withHandler(async function handler(req, res) {
   // --- OVERVIEW / PROFILE ---
   if (resource === 'overview' && req.method === 'GET') {
     const today = todayKolkata();
-    const [course, batch, sessions, attendance, homework, submissions, testResults, progress, invoices, announcements] =
+    const [course, batch, sessions, schedules, attendance, homework, submissions, testResults, progress, invoices, announcements, admission] =
       await Promise.all([
         student.course_id ? db.findOne('courses', { id: student.course_id }) : null,
         student.batch_id ? db.findOne('batches', { id: student.batch_id }) : null,
         batchIds.length ? db.findAll('class_sessions', { batch_id: batchIds }, { orderBy: 'session_date', ascending: true }) : [],
+        batchIds.length ? db.findAll('class_schedules', { batch_id: batchIds, is_active: true }) : [],
         db.findAll('attendance', { student_id: student.id }, { orderBy: 'attendance_date', ascending: false }),
         batchIds.length ? db.findAll('homework', { batch_id: batchIds }, { orderBy: 'due_date', ascending: false }) : [],
         db.findAll('homework_submissions', { student_id: student.id }),
@@ -42,6 +43,7 @@ export default withHandler(async function handler(req, res) {
         db.findAll('student_progress', { student_id: student.id }, { orderBy: 'updated_at', ascending: false }),
         db.findAll('invoices', { student_id: student.id }, { orderBy: 'due_date', ascending: false }),
         db.findAll('announcements', { is_published: true }, { orderBy: 'publish_date', ascending: false }),
+        db.findOne('admissions', { approved_student_id: student.id }),
       ]);
 
     const teacher = batch?.teacher_id ? await db.findOne('teachers', { id: batch.teacher_id }) : null;
@@ -82,6 +84,9 @@ export default withHandler(async function handler(req, res) {
         guardianName: student.guardian_name,
         address: student.address,
         admissionDate: student.admission_date,
+        admissionStatus: admission?.status || 'Approved',
+        admissionCode: admission?.admission_code || null,
+        idCardStatus: student.id_card_status || 'active',
         status: student.status,
       },
       enrolledCourse: course ? { id: course.id, name: course.name, level: course.level, duration: course.duration } : null,
@@ -97,7 +102,8 @@ export default withHandler(async function handler(req, res) {
             meetLink: batch.meet_link,
           }
         : null,
-      assignedTeacher: teacher ? { fullName: teacher.full_name, roleTitle: teacher.role_title } : null,
+      assignedTeacher: teacher ? { fullName: teacher.full_name, roleTitle: teacher.role_title, qualification: teacher.qualification } : null,
+      timetable: schedules,
       metrics: {
         attendancePercentage: attendancePct,
         upcomingClassesCount: upcomingClasses.length,
@@ -218,29 +224,112 @@ export default withHandler(async function handler(req, res) {
     }
   }
 
-  // --- TESTS, PROGRESS, MATERIALS ---
-  if (resource === 'academics' && req.method === 'GET') {
-    const [tests, myResults, progress, materials] = await Promise.all([
-      batchIds.length ? db.findAll('tests', { batch_id: batchIds }, { orderBy: 'test_date', ascending: false }) : [],
-      db.findAll('test_results', { student_id: student.id }),
-      db.findAll('student_progress', { student_id: student.id }, { orderBy: 'updated_at', ascending: false }),
-      batchIds.length ? db.findAll('study_materials', { batch_id: batchIds, is_published: true }, { orderBy: 'created_at', ascending: false }) : [],
-    ]);
-    const resMap = Object.fromEntries(myResults.map((r) => [r.test_id, r]));
-    const enrichedMaterials = [];
-    for (const m of materials) {
-      let downloadUrl = m.external_url || null;
-      if (m.file_path) {
-        downloadUrl = (await db.storageGetSignedUrl({ storagePath: m.file_path, userId: ctx.userId })).url;
+  // --- TESTS, EXAMS, CERTIFICATES, PROGRESS, MATERIALS ---
+  if (resource === 'academics') {
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const test = await db.findOne('tests', { id: body.testId });
+      if (!test || !batchIds.includes(test.batch_id)) {
+        return sendError(res, 403, 'You can only attempt examinations assigned to your batch.', 'FORBIDDEN');
       }
-      enrichedMaterials.push({ ...m, downloadUrl });
+      const existingAttempt = await db.findOne('exam_attempts', { test_id: test.id, student_id: student.id });
+      if (existingAttempt) {
+        return sendError(res, 409, 'You have already submitted this examination.');
+      }
+      const questions = await db.findAll('exam_questions', { test_id: test.id }, { orderBy: 'sort_order', ascending: true });
+      const answers = body.answers && typeof body.answers === 'object' ? body.answers : {};
+      let autoScore = 0;
+      let hasWritten = false;
+      for (const qn of questions) {
+        if (qn.question_type === 'mcq') {
+          if (String(answers[qn.id] || '').trim() === String(qn.correct_option || '').trim()) {
+            autoScore += Number(qn.marks || 0);
+          }
+        } else {
+          hasWritten = true;
+        }
+      }
+      const attempt = await db.insert('exam_attempts', {
+        test_id: test.id,
+        student_id: student.id,
+        answers_json: answers,
+        auto_score: autoScore,
+        manual_score: 0,
+        total_score: autoScore,
+        status: hasWritten ? 'Submitted' : 'Evaluated',
+      });
+      return sendJson(res, 201, { ok: true, attempt });
     }
-    return sendJson(res, 200, {
-      ok: true,
-      tests: tests.map((t) => ({ ...t, myResult: resMap[t.id] || null })),
-      progress,
-      materials: enrichedMaterials,
-    });
+
+    if (req.method === 'GET') {
+      const [tests, myResults, progress, materials, questions, attempts, certs, courses] = await Promise.all([
+        batchIds.length ? db.findAll('tests', { batch_id: batchIds }, { orderBy: 'test_date', ascending: false }) : [],
+        db.findAll('test_results', { student_id: student.id }),
+        db.findAll('student_progress', { student_id: student.id }, { orderBy: 'updated_at', ascending: false }),
+        batchIds.length ? db.findAll('study_materials', { batch_id: batchIds, is_published: true }, { orderBy: 'created_at', ascending: false }) : [],
+        db.findAll('exam_questions', {}, { orderBy: 'sort_order', ascending: true }),
+        db.findAll('exam_attempts', { student_id: student.id }),
+        db.findAll('certificates', { student_id: student.id, status: 'issued' }, { orderBy: 'issued_date', ascending: false }),
+        db.findAll('courses'),
+      ]);
+      const resMap = Object.fromEntries(myResults.map((r) => [r.test_id, r]));
+      const attMap = Object.fromEntries(attempts.map((a) => [a.test_id, a]));
+      const cMap = Object.fromEntries(courses.map((c) => [c.id, c.name]));
+      const enrichedMaterials = [];
+      for (const m of materials) {
+        let downloadUrl = m.external_url || null;
+        if (m.file_path) {
+          downloadUrl = (await db.storageGetSignedUrl({ storagePath: m.file_path, userId: ctx.userId })).url;
+        }
+        enrichedMaterials.push({ ...m, downloadUrl });
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        tests: tests.map((t) => ({
+          ...t,
+          // Show marks/results only after publication
+          myResult: t.status === 'Published' ? (resMap[t.id] || null) : null,
+          myAttempt: attMap[t.id] || null,
+          // Never expose correct_option until test is Published!
+          questions: questions
+            .filter((qn) => qn.test_id === t.id)
+            .map((qn) => ({
+              id: qn.id,
+              question_text: qn.question_text,
+              question_type: qn.question_type,
+              options_json: qn.options_json,
+              marks: qn.marks,
+              ...(t.status === 'Published' ? { correct_option: qn.correct_option } : {}),
+            })),
+        })),
+        progress,
+        materials: enrichedMaterials,
+        certificates: certs.map((c) => ({ ...c, courseName: cMap[c.course_id] || 'Islamic Studies' })),
+      });
+    }
+  }
+
+  // --- STUDENT FEEDBACK ---
+  if (resource === 'feedback') {
+    if (req.method === 'GET') {
+      const items = await db.findAll('student_feedback', { student_id: student.id }, { orderBy: 'created_at', ascending: false });
+      return sendJson(res, 200, { ok: true, feedback: items });
+    }
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const subject = String(body.subject || '').trim();
+      const message = String(body.message || '').trim();
+      if (!subject || !message) return sendError(res, 400, 'Subject and message are required.');
+      const created = await db.insert('student_feedback', {
+        student_id: student.id,
+        category: String(body.category || 'General').trim(),
+        subject,
+        message,
+        rating: body.rating ? Math.max(1, Math.min(5, Number(body.rating))) : null,
+        status: 'New',
+      });
+      return sendJson(res, 201, { ok: true, feedback: created });
+    }
   }
 
   // --- FEES & RECEIPTS (Self only) ---

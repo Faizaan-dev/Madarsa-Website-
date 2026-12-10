@@ -65,10 +65,12 @@ async function loadTab(tab) {
       case 'homework': return await renderAcademicsTab(mount, 'homework');
       case 'tests': return await renderAcademicsTab(mount, 'tests');
       case 'progress': return await renderAcademicsTab(mount, 'progress');
+      case 'certificates': return await renderCertificates(mount);
       case 'fees': return await renderFees(mount);
       case 'donations': return await renderDonations(mount);
       case 'notices': return await renderNotices(mount);
       case 'messages': return await renderMessages(mount);
+      case 'feedback': return await renderFeedbackAdmin(mount);
       case 'reports': return await renderReports(mount);
       case 'settings': return await renderSettings(mount);
       case 'account':
@@ -281,7 +283,8 @@ async function renderTeachers(mount) {
               <td>${t.sessionsCount || 0}</td>
               <td>${statusBadge(t.status)}</td>
               <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
-                ${t.user_id ? `<button type="button" class="btn btn--sm btn--outline" data-tch-reset="${t.id}">Reset Pass</button>` : ''}
+                ${t.user_id ? `<button type="button" class="btn btn--sm btn--primary" data-tch-perms="${t.id}">Permissions</button>
+                <button type="button" class="btn btn--sm btn--outline" data-tch-reset="${t.id}">Reset Pass</button>` : ''}
                 <button type="button" class="btn btn--sm btn--outline" data-tch-toggle="${t.id}">${t.status === 'active' ? 'Deactivate' : 'Activate'}</button>
               </td>
             </tr>`).join('')}
@@ -339,6 +342,43 @@ async function renderTeachers(mount) {
       toast('Teacher status updated.');
       await renderTeachers(mount);
     } catch (err) { toast(err.message, 'error'); }
+  }));
+
+  mount.querySelectorAll('[data-tch-perms]').forEach((btn) => btn.addEventListener('click', () => {
+    const tch = cache.teachers.find((t) => t.id === btn.dataset.tchPerms);
+    const p = tch?.permissions || {};
+    const chk = (name, label, val) => `<label class="form-check"><input type="checkbox" name="${name}" ${val ? 'checked' : ''}><span>${label}</span></label>`;
+    openModal(`Permissions — ${tch.full_name}`, `<form id="modal-tch-perms" class="grid" style="gap:0.65rem;">
+      ${chk('can_edit_attendance', 'Can edit attendance records', p.can_edit_attendance !== false)}
+      ${chk('can_delete_own_homework', 'Can delete own homework', p.can_delete_own_homework !== false)}
+      ${chk('can_publish_exam_results', 'Can publish examination results', p.can_publish_exam_results !== false)}
+      ${chk('can_manage_class_links', 'Can manage Google Meet links', p.can_manage_class_links !== false)}
+      ${chk('can_approve_admissions', 'Can approve admissions', Boolean(p.can_approve_admissions))}
+      ${chk('can_issue_certificates', 'Can issue certificates', Boolean(p.can_issue_certificates))}
+      <button type="submit" class="btn btn--primary" style="margin-top:0.5rem;">Save Permissions</button>
+    </form>`);
+    document.getElementById('modal-tch-perms').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        await NQA_API.request('/api/admin-users?resource=teachers', {
+          method: 'PATCH',
+          body: {
+            id: tch.id,
+            action: 'update-permissions',
+            can_edit_attendance: f.can_edit_attendance.checked,
+            can_delete_own_homework: f.can_delete_own_homework.checked,
+            can_publish_exam_results: f.can_publish_exam_results.checked,
+            can_manage_class_links: f.can_manage_class_links.checked,
+            can_approve_admissions: f.can_approve_admissions.checked,
+            can_issue_certificates: f.can_issue_certificates.checked,
+          },
+        });
+        closeModal();
+        toast('Teacher permissions updated.');
+        await renderTeachers(mount);
+      } catch (err) { toast(err.message, 'error'); }
+    });
   }));
 }
 
@@ -588,10 +628,14 @@ async function renderAdmissions(mount) {
   );
 }
 
-// --- LIVE CLASSES ---
+// --- LIVE CLASSES & WEEKLY TIMETABLE ---
 async function renderSessions(mount) {
-  const res = await NQA_API.request('/api/admin-academics?resource=sessions');
+  const [res, ttRes] = await Promise.all([
+    NQA_API.request('/api/admin-academics?resource=sessions'),
+    NQA_API.request('/api/admin-academics?resource=timetable'),
+  ]);
   const sessions = res.sessions || [];
+  const timetable = ttRes.timetable || [];
   mount.innerHTML = `
     <section class="dashboard-panel">
       <div class="dashboard-panel__header">
@@ -613,7 +657,59 @@ async function renderSessions(mount) {
           </tbody>
         </table>
       </div>
+    </section>
+    <section class="dashboard-panel">
+      <div class="dashboard-panel__header">
+        <h3>Weekly Timetable (${timetable.length})</h3>
+        <button type="button" id="btn-add-timetable" class="btn btn--sm btn--outline">+ Add Timetable Slot</button>
+      </div>
+      <div class="dashboard-table">
+        <table class="data-table">
+          <thead><tr><th>Day</th><th>Batch</th><th>Class</th><th>Time (IST)</th><th>Action</th></tr></thead>
+          <tbody>
+            ${timetable.map((t) => `<tr>
+              <td><strong>${esc(t.day_of_week)}</strong></td>
+              <td>${esc(t.batchName)}</td>
+              <td>${esc(t.title)}</td>
+              <td>${esc(t.start_time)}–${esc(t.end_time)}</td>
+              <td><button type="button" class="btn btn--sm btn--outline" data-del-tt="${t.id}">Remove</button></td>
+            </tr>`).join('') || '<tr><td colspan="5">No weekly timetable slots configured yet.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
     </section>`;
+
+  document.getElementById('btn-add-timetable')?.addEventListener('click', () => {
+    openModal('Add Weekly Timetable Slot', `<form id="modal-add-tt" class="form-grid">
+      <div class="form-group"><label class="form-label">Batch*</label>
+        <select name="batchId" class="form-control" required>${cache.batches.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select>
+      </div>
+      <div class="form-group"><label class="form-label">Day of Week*</label>
+        <select name="dayOfWeek" class="form-control">${['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map((d) => `<option>${d}</option>`).join('')}</select>
+      </div>
+      <div class="form-group"><label class="form-label">Start Time*</label><input name="startTime" class="form-control" value="16:00" required></div>
+      <div class="form-group"><label class="form-label">End Time*</label><input name="endTime" class="form-control" value="16:45" required></div>
+      <div class="form-group form-group--full"><label class="form-label">Class Title</label><input name="title" class="form-control" placeholder="e.g., Tajweed & Recitation"></div>
+      <div class="form-group form-group--full"><button type="submit" class="btn btn--primary">Save Slot</button></div>
+    </form>`);
+    document.getElementById('modal-add-tt').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await NQA_API.request('/api/admin-academics?resource=timetable', { method: 'POST', body: Object.fromEntries(new FormData(e.target).entries()) });
+        closeModal();
+        toast('Timetable slot added.');
+        await renderSessions(mount);
+      } catch (err) { toast(err.message, 'error'); }
+    });
+  });
+
+  mount.querySelectorAll('[data-del-tt]').forEach((btn) => btn.addEventListener('click', async () => {
+    try {
+      await NQA_API.request(`/api/admin-academics?resource=timetable&id=${btn.dataset.delTt}`, { method: 'DELETE' });
+      toast('Timetable slot removed.');
+      await renderSessions(mount);
+    } catch (err) { toast(err.message, 'error'); }
+  }));
 
   document.getElementById('btn-add-session')?.addEventListener('click', () => {
     openModal('Schedule Live Class', `
@@ -1011,8 +1107,12 @@ async function renderMessages(mount) {
   );
 }
 
-// --- REPORTS ---
+// --- REPORTS & AUDIT / LOGIN LOGS ---
 async function renderReports(mount) {
+  const [logsRes, loginRes] = await Promise.all([
+    NQA_API.request('/api/admin-academics?resource=audit-logs'),
+    NQA_API.request('/api/admin-academics?resource=login-activity'),
+  ]);
   mount.innerHTML = `
     <section class="dashboard-panel">
       <div class="dashboard-panel__header"><h2>Reports &amp; Exports</h2></div>
@@ -1021,7 +1121,140 @@ async function renderReports(mount) {
         <article class="card"><h3>Attendance Report</h3><p class="card__text">Export batch-wise and student-wise daily attendance records.</p><a href="/api/admin-academics?resource=attendance&format=csv" class="btn btn--primary btn--sm">Download Attendance CSV</a></article>
         <article class="card"><h3>Financial &amp; Fee Report</h3><p class="card__text">Export all student invoices, discounts, paid amounts, and due statuses.</p><a href="/api/payments?action=overview&format=csv" class="btn btn--primary btn--sm">Download Financial CSV</a></article>
       </div>
+    </section>
+    <section class="dashboard-panel">
+      <div class="dashboard-panel__header"><h3>Login Activity (${(loginRes.activity || []).length})</h3></div>
+      <div class="dashboard-table"><table class="data-table">
+        <thead><tr><th>Time (IST)</th><th>Identifier</th><th>Role</th><th>Result</th><th>Note</th></tr></thead>
+        <tbody>${(loginRes.activity || []).slice(0, 30).map((l) => `<tr>
+          <td>${esc(new Date(l.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }))}</td>
+          <td>${esc(l.identifier)}</td><td>${esc(l.role || '—')}</td>
+          <td>${l.success ? statusBadge('Success') : statusBadge('Failed')}</td>
+          <td>${esc(l.failure_reason || '—')}</td>
+        </tr>`).join('') || '<tr><td colspan="5">No login activity recorded yet.</td></tr>'}</tbody>
+      </table></div>
+    </section>
+    <section class="dashboard-panel">
+      <div class="dashboard-panel__header"><h3>Security Audit Logs (${(logsRes.auditLogs || []).length})</h3></div>
+      <div class="dashboard-table"><table class="data-table">
+        <thead><tr><th>Time (IST)</th><th>Role</th><th>Action</th><th>Entity</th></tr></thead>
+        <tbody>${(logsRes.auditLogs || []).slice(0, 30).map((a) => `<tr>
+          <td>${esc(new Date(a.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }))}</td>
+          <td>${esc(a.actor_role)}</td><td><strong>${esc(a.action)}</strong></td><td>${esc(a.entity_type)}</td>
+        </tr>`).join('') || '<tr><td colspan="4">No audit logs recorded.</td></tr>'}</tbody>
+      </table></div>
     </section>`;
+}
+
+// --- CERTIFICATES & DIGITAL ID CARDS ---
+async function renderCertificates(mount) {
+  const res = await NQA_API.request('/api/admin-academics?resource=certificates');
+  const certs = res.certificates || [];
+  mount.innerHTML = `
+    <section class="dashboard-panel">
+      <div class="dashboard-panel__header">
+        <h2>Certificates (${certs.length})</h2>
+        <button type="button" id="btn-issue-cert" class="btn btn--sm btn--primary">+ Issue Certificate</button>
+      </div>
+      <div class="dashboard-table"><table class="data-table">
+        <thead><tr><th>Cert Code</th><th>Student</th><th>Title &amp; Course</th><th>Issued Date</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>${certs.map((c) => `<tr>
+          <td><strong>${esc(c.certificate_code)}</strong></td>
+          <td>${esc(c.studentName)}<br><small>${esc(c.studentCode)}</small></td>
+          <td><strong>${esc(c.title)}</strong><br><small>${esc(c.courseName)}</small></td>
+          <td>${esc(c.issued_date)}</td>
+          <td>${statusBadge(c.status)}</td>
+          <td><button type="button" class="btn btn--sm btn--outline" data-cert-toggle="${c.id}" data-next="${c.status === 'issued' ? 'revoked' : 'issued'}">${c.status === 'issued' ? 'Revoke' : 'Reissue'}</button></td>
+        </tr>`).join('') || '<tr><td colspan="6">No certificates issued yet.</td></tr>'}</tbody>
+      </table></div>
+    </section>
+    <section class="dashboard-panel">
+      <div class="dashboard-panel__header"><h3>Student Digital ID Cards</h3></div>
+      <div class="dashboard-table"><table class="data-table">
+        <thead><tr><th>Student ID</th><th>Name</th><th>Course</th><th>ID Card Status</th><th>Action</th></tr></thead>
+        <tbody>${cache.students.slice(0, 30).map((s) => `<tr>
+          <td><strong>${esc(s.student_code)}</strong></td><td>${esc(s.full_name)}</td><td>${esc(s.courseName)}</td>
+          <td>${statusBadge(s.id_card_status || 'active')}</td>
+          <td><select class="form-control" style="min-height:36px;padding:0.25rem;" data-idcard-status="${s.id}">
+            ${['active', 'pending', 'suspended'].map((st) => `<option ${(s.id_card_status || 'active') === st ? 'selected' : ''}>${st}</option>`).join('')}
+          </select></td>
+        </tr>`).join('')}</tbody>
+      </table></div>
+    </section>`;
+
+  document.getElementById('btn-issue-cert')?.addEventListener('click', () => {
+    openModal('Issue Digital Certificate', `<form id="modal-cert-form" class="grid" style="gap:0.85rem;">
+      <div class="form-group"><label class="form-label">Student*</label>
+        <select name="studentId" class="form-control" required>${cache.students.map((s) => `<option value="${s.id}">${esc(s.student_code)} — ${esc(s.full_name)}</option>`).join('')}</select>
+      </div>
+      <div class="form-group"><label class="form-label">Certificate Title*</label><input name="title" class="form-control" value="Course Completion Certificate" required></div>
+      <div class="form-group"><label class="form-label">Remarks</label><input name="remarks" class="form-control" placeholder="Completed with distinction"></div>
+      <button type="submit" class="btn btn--primary">Issue Certificate</button>
+    </form>`);
+    document.getElementById('modal-cert-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await NQA_API.request('/api/admin-academics?resource=certificates', { method: 'POST', body: Object.fromEntries(new FormData(e.target).entries()) });
+        closeModal();
+        toast('Certificate issued.');
+        await renderCertificates(mount);
+      } catch (err) { toast(err.message, 'error'); }
+    });
+  });
+
+  mount.querySelectorAll('[data-cert-toggle]').forEach((btn) => btn.addEventListener('click', async () => {
+    try {
+      await NQA_API.request('/api/admin-academics?resource=certificates', { method: 'PATCH', body: { id: btn.dataset.certToggle, status: btn.dataset.next } });
+      toast('Certificate status updated.');
+      await renderCertificates(mount);
+    } catch (err) { toast(err.message, 'error'); }
+  }));
+
+  mount.querySelectorAll('[data-idcard-status]').forEach((sel) => sel.addEventListener('change', async () => {
+    try {
+      await NQA_API.request('/api/admin-users?resource=students', { method: 'PATCH', body: { id: sel.dataset.idcardStatus, action: 'update-id-card', idCardStatus: sel.value } });
+      toast('Digital ID card status updated.');
+      await preloadLookups();
+    } catch (err) { toast(err.message, 'error'); }
+  }));
+}
+
+// --- STUDENT FEEDBACK ---
+async function renderFeedbackAdmin(mount) {
+  const res = await NQA_API.request('/api/admin-academics?resource=feedback');
+  const list = res.feedback || [];
+  mount.innerHTML = `<section class="dashboard-panel">
+    <div class="dashboard-panel__header"><h2>Student Feedback (${list.length})</h2></div>
+    <div class="dashboard-table"><table class="data-table">
+      <thead><tr><th>Student</th><th>Subject &amp; Message</th><th>Rating</th><th>Status</th><th>Respond</th></tr></thead>
+      <tbody>${list.map((f) => `<tr>
+        <td><strong>${esc(f.studentName)}</strong><br><small>${esc(f.studentCode)}</small></td>
+        <td><strong>${esc(f.subject)}</strong> (${esc(f.category)})<p style="margin:0.25rem 0 0;font-size:0.82rem;">${esc(f.message)}</p></td>
+        <td>${f.rating ? `${f.rating}/5` : '—'}</td>
+        <td>${statusBadge(f.status)}</td>
+        <td><button type="button" class="btn btn--sm btn--primary" data-fb-reply="${f.id}">Respond</button></td>
+      </tr>`).join('') || '<tr><td colspan="5">No student feedback submitted yet.</td></tr>'}</tbody>
+    </table></div>
+  </section>`;
+
+  mount.querySelectorAll('[data-fb-reply]').forEach((btn) => btn.addEventListener('click', () => {
+    openModal('Respond to Feedback', `<form id="modal-fb-form" class="grid" style="gap:0.85rem;">
+      <div class="form-group"><label class="form-label">Status</label><select name="status" class="form-control"><option>Reviewed</option><option>Resolved</option></select></div>
+      <div class="form-group"><label class="form-label">Response</label><textarea name="adminResponse" rows="3" class="form-control" required></textarea></div>
+      <button type="submit" class="btn btn--primary">Save Response</button>
+    </form>`);
+    document.getElementById('modal-fb-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const raw = Object.fromEntries(new FormData(e.target).entries());
+      raw.id = btn.dataset.fbReply;
+      try {
+        await NQA_API.request('/api/admin-academics?resource=feedback', { method: 'PATCH', body: raw });
+        closeModal();
+        toast('Feedback response saved.');
+        await renderFeedbackAdmin(mount);
+      } catch (err) { toast(err.message, 'error'); }
+    });
+  }));
 }
 
 // --- WEBSITE SETTINGS ---

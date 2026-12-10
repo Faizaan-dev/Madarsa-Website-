@@ -5,21 +5,76 @@ document.addEventListener('DOMContentLoaded', async () => {
   const firstLoginModal = document.getElementById('first-login-modal');
   const firstLoginForm = document.getElementById('first-login-password-form');
 
+  // Show / Hide password toggles
+  document.querySelectorAll('.js-toggle-password').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.getAttribute('data-target');
+      const input = document.getElementById(targetId);
+      if (!input) return;
+      const isHidden = input.type === 'password';
+      input.type = isHidden ? 'text' : 'password';
+      btn.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+      btn.setAttribute('aria-pressed', String(isHidden));
+      btn.textContent = isHidden ? 'Hide' : 'Show';
+    });
+  });
+
+  // Unified login role tabs (UI helper only — backend strictly enforces actual DB role)
+  document.querySelectorAll('[data-login-role]').forEach((tabBtn) => {
+    tabBtn.addEventListener('click', () => {
+      const role = tabBtn.getAttribute('data-login-role');
+      document.querySelectorAll('[data-login-role]').forEach((b) => {
+        b.classList.remove('is-active', 'btn--primary', 'btn--gold');
+        b.classList.add('btn--outline');
+        b.setAttribute('aria-selected', 'false');
+      });
+      tabBtn.classList.remove('btn--outline');
+      tabBtn.classList.add('is-active', role === 'super_admin' ? 'btn--gold' : 'btn--primary');
+      tabBtn.setAttribute('aria-selected', 'true');
+
+      if (loginForm) {
+        loginForm.dataset.portalRole = role;
+        const label = document.getElementById('login-identifier-label');
+        const inp = loginForm.querySelector('[name="identifier"]');
+        const badge = document.getElementById('login-role-badge');
+        const submitBtn = document.getElementById('login-submit-btn');
+        if (role === 'student') {
+          if (badge) badge.textContent = 'Student Portal';
+          if (label) label.innerHTML = 'Student ID or Email<span class="required-mark">*</span>';
+          if (inp) inp.placeholder = 'e.g., NQA-STU-0001 or email';
+          if (submitBtn) submitBtn.textContent = 'Sign In as Student';
+        } else if (role === 'teacher') {
+          if (badge) badge.textContent = 'Teacher Portal';
+          if (label) label.innerHTML = 'Teacher ID or Email<span class="required-mark">*</span>';
+          if (inp) inp.placeholder = 'e.g., NQA-TCH-0001 or email';
+          if (submitBtn) submitBtn.textContent = 'Sign In as Teacher';
+        } else {
+          if (badge) badge.textContent = 'Admin Dashboard';
+          if (label) label.innerHTML = 'Administrator Email<span class="required-mark">*</span>';
+          if (inp) inp.placeholder = 'Enter administrator email';
+          if (submitBtn) submitBtn.textContent = 'Sign In as Admin';
+        }
+      }
+    });
+  });
+
   // Check existing session
   try {
     const me = await NQA_API.request('/api/auth?action=me');
     if (me?.authenticated && me.user) {
+      const map = {
+        super_admin: '../dashboard/admin/index.html',
+        teacher: '../dashboard/teacher/index.html',
+        student: '../dashboard/student/index.html',
+      };
       const targetRole = loginForm?.dataset.portalRole;
-      if (targetRole && me.user.role === targetRole && !me.user.mustChangePassword) {
-        const map = {
-          super_admin: '../dashboard/admin/index.html',
-          teacher: '../dashboard/teacher/index.html',
-          student: '../dashboard/student/index.html',
-        };
-        location.href = map[me.user.role];
+      const isUnified = loginForm?.dataset.unified === 'true';
+      if ((isUnified || !targetRole || me.user.role === targetRole) && !me.user.mustChangePassword) {
+        location.replace(map[me.user.role]);
         return;
       }
       if (me.user.mustChangePassword && firstLoginModal) {
+        firstLoginModal.dataset.redirectTo = map[me.user.role];
         firstLoginModal.classList.add('is-open');
       }
     }
@@ -34,14 +89,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btn = loginForm.querySelector('button[type="submit"]');
     const identifier = loginForm.querySelector('[name="identifier"]').value.trim();
     const password = loginForm.querySelector('[name="password"]').value;
-    const portalRole = loginForm.dataset.portalRole;
+    const rememberMe = Boolean(loginForm.querySelector('[name="rememberMe"]')?.checked);
+    const portalRole = loginForm.dataset.portalRole || undefined;
 
     btn.disabled = true;
     status.hidden = true;
     try {
       const res = await NQA_API.request('/api/auth?action=login', {
         method: 'POST',
-        body: { identifier, password, portalRole },
+        body: { identifier, password, portalRole, rememberMe },
       });
 
       if (res.mustChangePassword && firstLoginModal) {
@@ -50,7 +106,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
 
-      location.href = res.redirectTo;
+      location.replace(res.redirectTo);
     } catch (err) {
       status.hidden = false;
       status.className = 'notice-banner';
@@ -82,7 +138,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         body: { newPassword: p1 },
       });
       const dest = firstLoginModal.dataset.redirectTo || '../index.html';
-      location.href = dest;
+      location.replace(dest);
     } catch (err) {
       errEl.hidden = false;
       errEl.textContent = err.message;

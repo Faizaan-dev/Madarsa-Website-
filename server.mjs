@@ -83,6 +83,11 @@ export async function handleHttpRequest(req, res) {
   const ext = path.extname(absPath).toLowerCase();
   res.statusCode = 200;
   res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
+  if (pathname.startsWith('/dashboard/')) {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+  }
   fs.createReadStream(absPath).pipe(res);
 }
 

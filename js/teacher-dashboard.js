@@ -42,8 +42,9 @@ async function loadTab(tab) {
       case 'materials': return await renderMaterials(mount);
       case 'announcements': return await renderAnnouncements(mount);
       case 'account':
-        mount.innerHTML = NQA_DASHBOARD.renderAccountSettingsPanel(currentUser);
+        mount.innerHTML = await renderTeacherAccountPanel();
         NQA_DASHBOARD.bindAccountSettingsForm();
+        bindTeacherProfileForm();
         return;
       default: return await renderOverview(mount);
     }
@@ -52,8 +53,41 @@ async function loadTab(tab) {
   }
 }
 
+async function renderTeacherAccountPanel() {
+  const prof = await NQA_API.request('/api/teacher?resource=profile');
+  const t = prof.teacher || {};
+  return `<section class="dashboard-panel">
+    <div class="dashboard-panel__header"><h2>Teacher Profile</h2></div>
+    <form id="tch-profile-form" class="form-grid">
+      <div class="form-group"><label class="form-label">Teacher ID</label><input class="form-control" value="${esc(t.teacher_code)}" disabled></div>
+      <div class="form-group"><label class="form-label">Full Name</label><input class="form-control" value="${esc(t.full_name)}" disabled></div>
+      <div class="form-group"><label class="form-label">Phone</label><input name="phone" class="form-control" value="${esc(t.phone || '')}"></div>
+      <div class="form-group"><label class="form-label">WhatsApp</label><input name="whatsapp" class="form-control" value="${esc(t.whatsapp || '')}"></div>
+      <div class="form-group form-group--full"><label class="form-label">Qualification</label><input name="qualification" class="form-control" value="${esc(t.qualification || '')}"></div>
+      <div class="form-group form-group--full"><label class="form-label">Bio</label><textarea name="bio" rows="2" class="form-control">${esc(t.bio || '')}</textarea></div>
+      <div class="form-group form-group--full"><button type="submit" class="btn btn--primary">Update Profile</button></div>
+    </form>
+  </section>` + NQA_DASHBOARD.renderAccountSettingsPanel(currentUser);
+}
+
+function bindTeacherProfileForm() {
+  document.getElementById('tch-profile-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await NQA_API.request('/api/teacher?resource=profile', {
+        method: 'PATCH',
+        body: Object.fromEntries(new FormData(e.target).entries()),
+      });
+      toast('Teacher profile updated.');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+}
+
 async function renderOverview(mount) {
-  const ov = await loadOverviewLookups();
+  const [ov, tt] = await Promise.all([
+    loadOverviewLookups(),
+    NQA_API.request('/api/teacher?resource=timetable'),
+  ]);
   const m = ov.metrics;
   mount.innerHTML = `
     <div class="dashboard-grid">
@@ -90,6 +124,18 @@ async function renderOverview(mount) {
           <td>${statusBadge(s.status)}</td>
           <td>${s.meet_link ? `<a href="${esc(s.meet_link)}" target="_blank" rel="noopener noreferrer" class="btn btn--sm btn--gold">Start / Join Meet</a>` : '—'}</td>
         </tr>`).join('') || '<tr><td colspan="4">No classes scheduled for today.</td></tr>'}</tbody>
+      </table></div>
+    </section>
+
+    <section class="dashboard-panel">
+      <div class="dashboard-panel__header"><h2>Weekly Timetable (IST)</h2></div>
+      <div class="dashboard-table"><table class="data-table">
+        <thead><tr><th>Day</th><th>Batch</th><th>Class</th><th>Time (IST)</th><th>Meet</th></tr></thead>
+        <tbody>${(tt.timetable || []).map((s) => `<tr>
+          <td><strong>${esc(s.day_of_week)}</strong></td><td>${esc(s.batchName)}</td><td>${esc(s.title)}</td>
+          <td>${esc(s.start_time)}–${esc(s.end_time)}</td>
+          <td>${s.meet_link ? `<a href="${esc(s.meet_link)}" target="_blank" rel="noopener noreferrer" class="btn btn--sm btn--outline">Meet</a>` : '—'}</td>
+        </tr>`).join('') || '<tr><td colspan="5">Timetable follows assigned batch schedules above.</td></tr>'}</tbody>
       </table></div>
     </section>
 
@@ -270,8 +316,15 @@ async function renderHomework(mount) {
         <button type="button" id="btn-tch-add-hw" class="btn btn--sm btn--primary">+ Upload Homework</button>
       </div>
       <div class="dashboard-table"><table class="data-table">
-        <thead><tr><th>Title</th><th>Batch</th><th>Due Date</th><th>Status</th></tr></thead>
-        <tbody>${res.homework.map((h) => `<tr><td><strong>${esc(h.title)}</strong><br><small>${esc(h.description)}</small></td><td>${esc(h.batchName)}</td><td>${esc(h.due_date)}</td><td>${statusBadge(h.status)}</td></tr>`).join('') || '<tr><td colspan="4">No homework assigned.</td></tr>'}</tbody>
+        <thead><tr><th>Title</th><th>Batch</th><th>Due Date</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>${res.homework.map((h) => `<tr>
+          <td><strong>${esc(h.title)}</strong><br><small>${esc(h.description)}</small></td>
+          <td>${esc(h.batchName)}</td><td>${esc(h.due_date)}</td><td>${statusBadge(h.status)}</td>
+          <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+            <button type="button" class="btn btn--sm btn--outline" data-edit-hw="${h.id}">Edit</button>
+            <button type="button" class="btn btn--sm btn--outline" data-del-hw="${h.id}">Delete</button>
+          </td>
+        </tr>`).join('') || '<tr><td colspan="5">No homework assigned.</td></tr>'}</tbody>
       </table></div>
     </section>
     <section class="dashboard-panel">
@@ -282,8 +335,8 @@ async function renderHomework(mount) {
           <td><strong>${esc(s.studentName)}</strong><br><small>${esc(s.studentCode)}</small></td>
           <td>${esc(s.submission_text || '—')}</td>
           <td>${s.downloadUrl ? `<a href="${esc(s.downloadUrl)}" class="btn btn--sm btn--outline">Download</a>` : '—'}</td>
-          <td>${statusBadge(s.status)}<br><small>${esc(s.feedback || '')}</small></td>
-          <td><button type="button" class="btn btn--sm btn--primary" data-review-sub="${s.id}">Feedback</button></td>
+          <td>${statusBadge(s.status)} ${s.marks != null ? `<strong>(${s.marks} marks)</strong>` : ''}<br><small>${esc(s.feedback || '')}</small></td>
+          <td><button type="button" class="btn btn--sm btn--primary" data-review-sub="${s.id}">Evaluate</button></td>
         </tr>`).join('') || '<tr><td colspan="5">No submissions yet.</td></tr>'}</tbody>
       </table></div>
     </section>`;
@@ -323,11 +376,45 @@ async function renderHomework(mount) {
     });
   });
 
+  mount.querySelectorAll('[data-edit-hw]').forEach((btn) => btn.addEventListener('click', () => {
+    const hw = res.homework.find((h) => h.id === btn.dataset.editHw);
+    openModal('Edit Homework', `<form id="tch-hw-edit-form" class="grid" style="gap:0.85rem;">
+      <div class="form-group"><label class="form-label">Title*</label><input name="title" class="form-control" value="${esc(hw.title)}" required></div>
+      <div class="form-group"><label class="form-label">Due Date*</label><input name="dueDate" type="date" class="form-control" value="${esc(hw.due_date)}" required></div>
+      <div class="form-group"><label class="form-label">Instructions*</label><textarea name="description" rows="3" class="form-control" required>${esc(hw.description)}</textarea></div>
+      <button type="submit" class="btn btn--primary">Update Homework</button>
+    </form>`);
+    document.getElementById('tch-hw-edit-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const raw = Object.fromEntries(new FormData(e.target).entries());
+      raw.action = 'edit-homework';
+      raw.id = hw.id;
+      try {
+        await NQA_API.request('/api/teacher?resource=homework', { method: 'PATCH', body: raw });
+        closeModal();
+        toast('Homework updated.');
+        await renderHomework(mount);
+      } catch (err) { toast(err.message, 'error'); }
+    });
+  }));
+
+  mount.querySelectorAll('[data-del-hw]').forEach((btn) => btn.addEventListener('click', async () => {
+    try {
+      await NQA_API.request(`/api/teacher?resource=homework&id=${btn.dataset.delHw}`, { method: 'DELETE' });
+      toast('Homework deleted.');
+      await renderHomework(mount);
+    } catch (err) { toast(err.message, 'error'); }
+  }));
+
   mount.querySelectorAll('[data-review-sub]').forEach((btn) => btn.addEventListener('click', () => {
-    openModal('Review Submission', `<form id="tch-sub-review" class="grid" style="gap:0.85rem;">
+    openModal('Evaluate Submission', `<form id="tch-sub-review" class="grid" style="gap:0.85rem;">
+      <div class="form-group"><label class="form-label">Decision</label>
+        <select name="status" class="form-control"><option value="Reviewed">Reviewed / Accepted</option><option value="Resubmission Requested">Request Resubmission</option></select>
+      </div>
+      <div class="form-group"><label class="form-label">Marks (Optional)</label><input name="marks" type="number" min="0" step="0.5" class="form-control"></div>
       <div class="form-group"><label class="form-label">Grade (e.g. A, Excellent)</label><input name="grade" class="form-control"></div>
       <div class="form-group"><label class="form-label">Teacher Feedback*</label><textarea name="feedback" rows="3" class="form-control" required></textarea></div>
-      <button type="submit" class="btn btn--primary">Save Feedback</button>
+      <button type="submit" class="btn btn--primary">Save Evaluation</button>
     </form>`);
     document.getElementById('tch-sub-review').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -335,10 +422,10 @@ async function renderHomework(mount) {
       try {
         await NQA_API.request('/api/teacher?resource=homework', {
           method: 'PATCH',
-          body: { submissionId: btn.dataset.reviewSub, grade: fd.get('grade'), feedback: fd.get('feedback') },
+          body: { submissionId: btn.dataset.reviewSub, status: fd.get('status'), marks: fd.get('marks'), grade: fd.get('grade'), feedback: fd.get('feedback') },
         });
         closeModal();
-        toast('Feedback saved.');
+        toast('Evaluation saved.');
         await renderHomework(mount);
       } catch (err) { toast(err.message, 'error'); }
     });
@@ -356,36 +443,111 @@ async function renderTests(mount) {
       </div>
     </div>
     <div class="dashboard-table"><table class="data-table">
-      <thead><tr><th>Test Title</th><th>Batch</th><th>Date</th><th>Max Marks</th><th>Status</th><th>Action</th></tr></thead>
+      <thead><tr><th>Test Title</th><th>Batch</th><th>Date &amp; Type</th><th>Max Marks</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>${res.tests.map((t) => `<tr>
-        <td><strong>${esc(t.title)}</strong></td><td>${esc(t.batchName)}</td><td>${esc(t.test_date)}</td>
+        <td><strong>${esc(t.title)}</strong><br><small>${(res.questions || []).filter((qn) => qn.test_id === t.id).length} questions</small></td>
+        <td>${esc(t.batchName)}</td>
+        <td>${esc(t.test_date)} • ${esc(t.exam_type || 'mixed')} (${t.duration_minutes || 30}m)</td>
         <td>${t.max_marks}</td><td>${statusBadge(t.status)}</td>
-        <td><button type="button" class="btn btn--sm btn--primary" data-enter-marks="${t.id}">Enter Marks</button></td>
+        <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+          <button type="button" class="btn btn--sm btn--outline" data-add-qn="${t.id}">+ Question</button>
+          <button type="button" class="btn btn--sm btn--outline" data-eval-att="${t.id}">Attempts</button>
+          <button type="button" class="btn btn--sm btn--primary" data-enter-marks="${t.id}">Enter Marks</button>
+        </td>
       </tr>`).join('') || '<tr><td colspan="6">No tests created.</td></tr>'}</tbody>
     </table></div>
   </section>`;
 
   document.getElementById('btn-tch-add-test')?.addEventListener('click', () => {
-    openModal('Create Test', `<form id="tch-test-form" class="form-grid">
+    openModal('Create Examination / Test', `<form id="tch-test-form" class="form-grid">
       <div class="form-group form-group--full"><label class="form-label">Test Title*</label><input name="title" class="form-control" required></div>
       <div class="form-group"><label class="form-label">Batch*</label>
         <select name="batchId" class="form-control" required>${teacherBatches.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select>
       </div>
+      <div class="form-group"><label class="form-label">Exam Type</label>
+        <select name="examType" class="form-control"><option value="mixed">MCQ &amp; Written</option><option value="mcq">MCQ Only</option><option value="written">Written Only</option></select>
+      </div>
       <div class="form-group"><label class="form-label">Test Date*</label><input name="testDate" type="date" class="form-control" value="${new Date().toISOString().slice(0, 10)}" required></div>
+      <div class="form-group"><label class="form-label">Duration (mins)</label><input name="durationMinutes" type="number" min="5" value="30" class="form-control"></div>
       <div class="form-group"><label class="form-label">Max Marks*</label><input name="maxMarks" type="number" min="1" value="50" class="form-control" required></div>
       <div class="form-group"><label class="form-label">Pass Marks</label><input name="passMarks" type="number" min="0" value="20" class="form-control"></div>
-      <div class="form-group form-group--full"><button type="submit" class="btn btn--primary">Create Test</button></div>
+      <div class="form-group form-group--full"><button type="submit" class="btn btn--primary">Create Examination</button></div>
     </form>`);
     document.getElementById('tch-test-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
         await NQA_API.request('/api/teacher?resource=tests', { method: 'POST', body: Object.fromEntries(new FormData(e.target).entries()) });
         closeModal();
-        toast('Test created.');
+        toast('Examination created.');
         await renderTests(mount);
       } catch (err) { toast(err.message, 'error'); }
     });
   });
+
+  mount.querySelectorAll('[data-add-qn]').forEach((btn) => btn.addEventListener('click', () => {
+    const testId = btn.dataset.addQn;
+    openModal('Add Examination Question', `<form id="tch-qn-form" class="grid" style="gap:0.85rem;">
+      <div class="form-group"><label class="form-label">Question Type</label>
+        <select name="questionType" class="form-control"><option value="mcq">MCQ</option><option value="written">Written</option></select>
+      </div>
+      <div class="form-group"><label class="form-label">Question Text*</label><textarea name="questionText" rows="2" class="form-control" required></textarea></div>
+      <div class="form-group"><label class="form-label">MCQ Options (comma-separated, for MCQ)</label><input name="optionsText" class="form-control" placeholder="Option A, Option B, Option C, Option D"></div>
+      <div class="form-group"><label class="form-label">Correct Option (exact match, for MCQ)</label><input name="correctOption" class="form-control"></div>
+      <div class="form-group"><label class="form-label">Marks</label><input name="marks" type="number" min="1" value="5" class="form-control"></div>
+      <button type="submit" class="btn btn--primary">Add Question</button>
+    </form>`);
+    document.getElementById('tch-qn-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const options = String(fd.get('optionsText') || '').split(',').map((s) => s.trim()).filter(Boolean);
+      try {
+        await NQA_API.request('/api/teacher?resource=tests', {
+          method: 'POST',
+          body: {
+            action: 'add-question',
+            testId,
+            questionType: fd.get('questionType'),
+            questionText: fd.get('questionText'),
+            options,
+            correctOption: fd.get('correctOption'),
+            marks: Number(fd.get('marks') || 1),
+          },
+        });
+        closeModal();
+        toast('Question added.');
+        await renderTests(mount);
+      } catch (err) { toast(err.message, 'error'); }
+    });
+  }));
+
+  mount.querySelectorAll('[data-eval-att]').forEach((btn) => btn.addEventListener('click', () => {
+    const test = res.tests.find((t) => t.id === btn.dataset.evalAtt);
+    const attempts = (res.attempts || []).filter((a) => a.test_id === test.id);
+    openModal(`Exam Attempts — ${test.title}`, attempts.length ? `<div class="grid" style="gap:0.85rem;">
+      ${attempts.map((a) => `<form class="card js-eval-attempt" data-attempt-id="${a.id}">
+        <p style="margin:0;"><strong>${esc(a.studentName)}</strong> (${esc(a.studentCode)}) — Auto MCQ: ${a.auto_score} | Status: ${esc(a.status)}</p>
+        <p style="font-size:0.8rem;color:var(--color-slate);">Answers: ${esc(JSON.stringify(a.answers_json))}</p>
+        <div class="form-grid">
+          <div class="form-group"><label class="form-label">Written Score</label><input name="manualScore" type="number" min="0" value="${a.manual_score || 0}" class="form-control"></div>
+          <div class="form-group"><label class="form-label">Remarks</label><input name="remarks" class="form-control"></div>
+        </div>
+        <button type="submit" class="btn btn--sm btn--primary">Save &amp; Publish Score</button>
+      </form>`).join('')}
+    </div>` : '<div class="empty-state">No student attempts submitted yet.</div>');
+    document.querySelectorAll('.js-eval-attempt').forEach((f) => f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(f);
+      try {
+        await NQA_API.request('/api/teacher?resource=tests', {
+          method: 'POST',
+          body: { action: 'evaluate-attempt', attemptId: f.dataset.attemptId, manualScore: Number(fd.get('manualScore') || 0), remarks: fd.get('remarks'), publish: true },
+        });
+        closeModal();
+        toast('Attempt evaluated and published.');
+        await renderTests(mount);
+      } catch (err) { toast(err.message, 'error'); }
+    }));
+  }));
 
   mount.querySelectorAll('[data-enter-marks]').forEach((btn) => btn.addEventListener('click', () => {
     const test = res.tests.find((t) => t.id === btn.dataset.enterMarks);

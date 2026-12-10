@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { Readable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nqa-e2e-'));
 process.env.APP_MODE = 'demo';
@@ -38,36 +38,35 @@ class CookieClient {
     let resolved = false;
 
     const resData = await new Promise((resolve, reject) => {
-      const res = {
-        statusCode: 200,
-        setHeader(name, value) {
-          const lower = name.toLowerCase();
-          if (lower === 'set-cookie') {
-            if (Array.isArray(value)) setCookieHeaders.push(...value);
-            else setCookieHeaders.push(value);
-          } else {
-            resHeaders.set(lower, value);
-          }
-        },
-        getHeader(name) {
-          return resHeaders.get(name.toLowerCase());
-        },
-        write(chunk) {
+      const res = new Writable({
+        write(chunk, _enc, cb) {
           chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+          cb();
         },
-        end(chunk) {
-          if (chunk) this.write(chunk);
+        final(cb) {
           if (!resolved) {
             resolved = true;
             resolve({
-              status: this.statusCode,
+              status: res.statusCode,
               headers: resHeaders,
               setCookies: setCookieHeaders,
               rawText: Buffer.concat(chunks).toString('utf8'),
             });
           }
+          cb();
         },
+      });
+      res.statusCode = 200;
+      res.setHeader = (name, value) => {
+        const lower = name.toLowerCase();
+        if (lower === 'set-cookie') {
+          if (Array.isArray(value)) setCookieHeaders.push(...value);
+          else setCookieHeaders.push(value);
+        } else {
+          resHeaders.set(lower, value);
+        }
       };
+      res.getHeader = (name) => resHeaders.get(name.toLowerCase());
       Promise.resolve(handleHttpRequest(reqStream, res)).catch(reject);
     });
 
@@ -475,4 +474,145 @@ test('4. Login Rate Limiting Enforced', async () => {
     lastStatus = res.status;
   }
   assert.equal(lastStatus, 429);
+});
+
+test('5. Server-Side Sessions, Logout Invalidation, Role Spoofing Block, Back-Button Headers, Teacher Permissions, Exams, Certificates & Feedback', async () => {
+  // Dashboard HTML responses include strict no-store cache headers to block back-button cached views
+  const dashHtml = await new CookieClient().req('/dashboard/student/index.html');
+  assert.equal(dashHtml.status, 200);
+  assert.match(dashHtml.headers.get('cache-control') || '', /no-store/);
+
+  // Student cannot spoof portalRole: 'super_admin'
+  const spoof = new CookieClient();
+  const spoofRes = await spoof.req('/api/auth?action=login', {
+    method: 'POST',
+    body: {
+      identifier: seedSummary.studentsSample[0].studentCode,
+      password: seedSummary.studentPassword,
+      portalRole: 'super_admin',
+    },
+  });
+  assert.equal(spoofRes.status, 403);
+
+  // Student logs in with Remember Me, verifies session, logs out, and old session cookie is rejected (401)
+  const stu = new CookieClient();
+  const sLogin = await stu.req('/api/auth?action=login', {
+    method: 'POST',
+    body: {
+      identifier: seedSummary.studentsSample[0].studentCode,
+      password: seedSummary.studentPassword,
+      rememberMe: true,
+    },
+  });
+  assert.equal(sLogin.status, 200);
+  const savedCookie = stu.cookies.get('nqa_session');
+  assert.ok(savedCookie);
+
+  const meBefore = await stu.req('/api/auth?action=me');
+  assert.equal(meBefore.data.authenticated, true);
+
+  const logoutRes = await stu.req('/api/auth?action=logout', { method: 'POST', body: {} });
+  assert.equal(logoutRes.status, 200);
+
+  // Replay captured pre-logout cookie — must be rejected because session row is revoked!
+  const replay = new CookieClient();
+  replay.cookies.set('nqa_session', savedCookie);
+  const afterLogout = await replay.req('/api/student?resource=overview');
+  assert.equal(afterLogout.status, 401);
+
+  // Admin manages teacher permissions (disable can_delete_own_homework -> Teacher blocked 403)
+  const admin = new CookieClient();
+  await admin.req('/api/auth?action=login', {
+    method: 'POST',
+    body: { identifier: seedSummary.admin.email, password: seedSummary.admin.password },
+  });
+  const tchList = await admin.req('/api/admin-users?resource=teachers');
+  const firstTch = tchList.data.teachers.find((t) => t.user_id);
+  const permRes = await admin.req('/api/admin-users?resource=teachers', {
+    method: 'PATCH',
+    body: { id: firstTch.id, action: 'update-permissions', can_delete_own_homework: false, can_edit_attendance: true, can_publish_exam_results: true, can_manage_class_links: true },
+  });
+  assert.equal(permRes.status, 200);
+
+  const tch = new CookieClient();
+  await tch.req('/api/auth?action=login', {
+    method: 'POST',
+    body: { identifier: firstTch.teacher_code, password: seedSummary.teacherPassword },
+  });
+  const tchOv = await tch.req('/api/teacher?resource=overview');
+  const batchId = tchOv.data.batches[0].id;
+  const hwCreated = await tch.req('/api/teacher?resource=homework', {
+    method: 'POST',
+    body: { batchId, title: 'Temp HW', description: 'Check delete permission', dueDate: '2026-12-20' },
+  });
+  assert.equal(hwCreated.status, 201);
+  const delBlocked = await tch.req(`/api/teacher?resource=homework&id=${hwCreated.data.homework.id}`, { method: 'DELETE' });
+  assert.equal(delBlocked.status, 403);
+
+  // Teacher creates MCQ + Written exam -> Student attempts -> Teacher evaluates -> Student views published result
+  const examRes = await tch.req('/api/teacher?resource=tests', {
+    method: 'POST',
+    body: { batchId, title: 'Tajweed MCQ+Written Exam', testDate: '2026-12-20', examType: 'mixed', durationMinutes: 30, maxMarks: 10, passMarks: 4 },
+  });
+  assert.equal(examRes.status, 201);
+  const examId = examRes.data.test.id;
+
+  const q1 = await tch.req('/api/teacher?resource=tests', {
+    method: 'POST',
+    body: { action: 'add-question', testId: examId, questionType: 'mcq', questionText: 'How many letters in Arabic?', options: ['26', '28', '30'], correctOption: '28', marks: 5 },
+  });
+  const q2 = await tch.req('/api/teacher?resource=tests', {
+    method: 'POST',
+    body: { action: 'add-question', testId: examId, questionType: 'written', questionText: 'Define Idgham briefly.', marks: 5 },
+  });
+  assert.equal(q1.status, 201);
+  assert.equal(q2.status, 201);
+
+  // Student in same batch attempts exam
+  const tchStus = await tch.req('/api/teacher?resource=students');
+  const batchStu = tchStus.data.students[0];
+  const stu2 = new CookieClient();
+  await stu2.req('/api/auth?action=login', {
+    method: 'POST',
+    body: { identifier: batchStu.student_code, password: seedSummary.studentPassword },
+  });
+  const stuAcadBefore = await stu2.req('/api/student?resource=academics');
+  const visibleExam = stuAcadBefore.data.tests.find((t) => t.id === examId);
+  assert.equal(visibleExam.questions[0].correct_option, undefined); // Hidden before publication!
+
+  const attemptRes = await stu2.req('/api/student?resource=academics', {
+    method: 'POST',
+    body: { testId: examId, answers: { [q1.data.question.id]: '28', [q2.data.question.id]: 'Merging two letters.' } },
+  });
+  assert.equal(attemptRes.status, 201);
+  assert.equal(attemptRes.data.attempt.auto_score, 5);
+
+  const evalRes = await tch.req('/api/teacher?resource=tests', {
+    method: 'POST',
+    body: { action: 'evaluate-attempt', attemptId: attemptRes.data.attempt.id, manualScore: 4, remarks: 'Well explained', publish: true },
+  });
+  assert.equal(evalRes.status, 200);
+  assert.equal(evalRes.data.attempt.total_score, 9);
+
+  // Student submits feedback & Admin issues then revokes certificate
+  const fbRes = await stu2.req('/api/student?resource=feedback', {
+    method: 'POST',
+    body: { category: 'Class & Teacher', subject: 'Great class', message: 'Very clear Tajweed explanation', rating: 5 },
+  });
+  assert.equal(fbRes.status, 201);
+
+  const certRes = await admin.req('/api/admin-academics?resource=certificates', {
+    method: 'POST',
+    body: { studentId: batchStu.id, title: 'Noorani Qaida Completion' },
+  });
+  assert.equal(certRes.status, 201);
+  const acadWithCert = await stu2.req('/api/student?resource=academics');
+  assert.ok(acadWithCert.data.certificates.some((c) => c.id === certRes.data.certificate.id));
+
+  await admin.req('/api/admin-academics?resource=certificates', {
+    method: 'PATCH',
+    body: { id: certRes.data.certificate.id, status: 'revoked' },
+  });
+  const acadRevoked = await stu2.req('/api/student?resource=academics');
+  assert.ok(!acadRevoked.data.certificates.some((c) => c.id === certRes.data.certificate.id));
 });

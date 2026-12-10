@@ -25,15 +25,29 @@ window.NQA_DASHBOARD = (() => {
     try {
       const me = await NQA_API.request('/api/auth?action=me');
       if (!me?.authenticated || !me.user || me.user.role !== expectedRole) {
+        document.body.style.visibility = 'hidden';
         location.replace(loginPath);
         return null;
       }
       if (me.user.mustChangePassword) {
+        document.body.style.visibility = 'hidden';
         location.replace(loginPath);
         return null;
       }
+      if (!window.__nqaPageshowBound) {
+        window.__nqaPageshowBound = true;
+        window.addEventListener('pageshow', (event) => {
+          if (event.persisted) {
+            document.body.style.visibility = 'hidden';
+            guardRole(expectedRole, loginPath).then((res) => {
+              if (res) document.body.style.visibility = 'visible';
+            });
+          }
+        });
+      }
       return me;
     } catch {
+      document.body.style.visibility = 'hidden';
       location.replace(loginPath);
       return null;
     }
@@ -146,9 +160,10 @@ window.NQA_DASHBOARD = (() => {
 
     document.getElementById('dash-logout-btn')?.addEventListener('click', async () => {
       try {
-        await NQA_API.request('/api/auth?action=logout', { method: 'POST' });
+        await NQA_API.request('/api/auth?action=logout', { method: 'POST', body: {} });
       } finally {
-        location.href = '../../index.html';
+        document.body.style.visibility = 'hidden';
+        location.replace('../../login/index.html');
       }
     });
 

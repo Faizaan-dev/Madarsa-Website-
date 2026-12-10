@@ -31,6 +31,14 @@ export default withHandler(async function handler(req, res) {
   const q = getQuery(req);
   const resource = q.resource || 'overview';
   const teacherId = ctx.teacher.id;
+  const perms = ctx.teacherPermissions || {
+    can_edit_attendance: true,
+    can_delete_own_homework: true,
+    can_publish_exam_results: true,
+    can_manage_class_links: true,
+    can_approve_admissions: false,
+    can_issue_certificates: false,
+  };
   const assignedBatchIds = await getTeacherBatchIds(teacherId);
 
   const assertBatchAccess = (batchId) => {
@@ -148,6 +156,9 @@ export default withHandler(async function handler(req, res) {
       const existing = await db.findOne('class_sessions', { id: body.id });
       if (!existing) return sendError(res, 404, 'Session not found.');
       assertBatchAccess(existing.batch_id);
+      if (body.meetLink !== undefined && !perms.can_manage_class_links) {
+        return sendError(res, 403, 'You do not have permission to update class Meet links.', 'FORBIDDEN');
+      }
 
       const patch = {};
       for (const [k, col] of [
@@ -217,6 +228,9 @@ export default withHandler(async function handler(req, res) {
           attendance_date: d.attendanceDate,
         });
         if (existing) {
+          if (!perms.can_edit_attendance) {
+            return sendError(res, 403, 'Attendance editing is disabled for your account by administration.', 'FORBIDDEN');
+          }
           const [upd] = await db.update('attendance', { id: existing.id }, {
             status: rec.status,
             remarks: rec.remarks || null,
@@ -320,32 +334,67 @@ export default withHandler(async function handler(req, res) {
 
     if (req.method === 'PATCH') {
       const body = await readJsonBody(req);
-      const { submissionId, feedback, grade } = body;
+      if (body.action === 'edit-homework') {
+        const hw = await db.findOne('homework', { id: body.id });
+        if (!hw) return sendError(res, 404, 'Homework not found.');
+        assertBatchAccess(hw.batch_id);
+        if (hw.teacher_id !== teacherId) {
+          return sendError(res, 403, 'You can only edit homework you created.', 'FORBIDDEN');
+        }
+        const patch = {};
+        if (body.title !== undefined) patch.title = String(body.title).trim();
+        if (body.description !== undefined) patch.description = String(body.description).trim();
+        if (body.dueDate !== undefined) patch.due_date = body.dueDate;
+        if (body.status !== undefined) patch.status = body.status;
+        const [updated] = await db.update('homework', { id: hw.id }, patch);
+        return sendJson(res, 200, { ok: true, homework: updated });
+      }
+
+      const { submissionId, feedback, grade, marks, status } = body;
       if (!submissionId) return sendError(res, 400, 'Submission ID is required.');
       const sub = await db.findOne('homework_submissions', { id: submissionId });
       if (!sub) return sendError(res, 404, 'Submission not found.');
       const hw = await db.findOne('homework', { id: sub.homework_id });
       assertBatchAccess(hw?.batch_id);
+      const nextStatus = status === 'Resubmission Requested' ? 'Resubmission Requested' : 'Reviewed';
       const [updated] = await db.update('homework_submissions', { id: submissionId }, {
         feedback: feedback || null,
         grade: grade || null,
-        status: 'Reviewed',
+        marks: marks !== undefined && marks !== '' ? Number(marks) : sub.marks ?? null,
+        status: nextStatus,
         reviewed_by: ctx.userId,
         reviewed_at: new Date().toISOString(),
       });
       return sendJson(res, 200, { ok: true, submission: updated });
     }
+
+    if (req.method === 'DELETE') {
+      if (!perms.can_delete_own_homework) {
+        return sendError(res, 403, 'Deleting homework is disabled for your account.', 'FORBIDDEN');
+      }
+      const id = q.id || (await readJsonBody(req)).id;
+      const hw = await db.findOne('homework', { id });
+      if (!hw) return sendError(res, 404, 'Homework not found.');
+      assertBatchAccess(hw.batch_id);
+      if (hw.teacher_id !== teacherId) {
+        return sendError(res, 403, 'You can only delete homework you created.', 'FORBIDDEN');
+      }
+      await db.remove('homework', { id });
+      return sendJson(res, 200, { ok: true });
+    }
   }
 
-  // --- TESTS & TEST MARKS ---
+  // --- TESTS, EXAM QUESTIONS & ATTEMPTS ---
   if (resource === 'tests') {
     if (req.method === 'GET') {
-      if (!assignedBatchIds.length) return sendJson(res, 200, { ok: true, tests: [], results: [] });
-      const [tests, results, batches, students] = await Promise.all([
+      if (!assignedBatchIds.length) return sendJson(res, 200, { ok: true, tests: [], results: [], questions: [], attempts: [] });
+      const [tests, results, batches, students, questions, attempts] = await Promise.all([
         db.findAll('tests', { batch_id: assignedBatchIds }, { orderBy: 'test_date', ascending: false }),
         db.findAll('test_results'),
         db.findAll('batches', { id: assignedBatchIds }),
         db.findAll('students'),
+        db.findAll('exam_questions', {}, { orderBy: 'sort_order', ascending: true }),
+        db.findAll('exam_attempts', {}, { orderBy: 'submitted_at', ascending: false }),
       ]);
       const batchMap = Object.fromEntries(batches.map((b) => [b.id, b.name]));
       const stuMap = Object.fromEntries(students.map((s) => [s.id, s]));
@@ -379,17 +428,82 @@ export default withHandler(async function handler(req, res) {
         ok: true,
         tests: tests.map((t) => ({ ...t, batchName: batchMap[t.batch_id] || 'Unknown' })),
         results: filteredResults,
+        questions: questions.filter((qn) => testIds.has(qn.test_id)),
+        attempts: attempts.filter((a) => testIds.has(a.test_id)).map((a) => ({
+          ...a,
+          studentName: stuMap[a.student_id]?.full_name || 'Unknown',
+          studentCode: stuMap[a.student_id]?.student_code || '',
+        })),
       });
     }
 
     if (req.method === 'POST') {
       const body = await readJsonBody(req);
+      if (body.action === 'add-question') {
+        const test = await db.findOne('tests', { id: body.testId });
+        if (!test) return sendError(res, 404, 'Test not found.');
+        assertBatchAccess(test.batch_id);
+        const qType = body.questionType === 'written' ? 'written' : 'mcq';
+        const qn = await db.insert('exam_questions', {
+          test_id: test.id,
+          question_text: String(body.questionText || '').trim(),
+          question_type: qType,
+          options_json: qType === 'mcq' && Array.isArray(body.options) ? body.options : [],
+          correct_option: qType === 'mcq' ? String(body.correctOption || '') : null,
+          marks: Number(body.marks || 1),
+          sort_order: Number(body.sortOrder || 0),
+        });
+        return sendJson(res, 201, { ok: true, question: qn });
+      }
+
+      if (body.action === 'evaluate-attempt') {
+        const attempt = await db.findOne('exam_attempts', { id: body.attemptId });
+        if (!attempt) return sendError(res, 404, 'Attempt not found.');
+        const test = await db.findOne('tests', { id: attempt.test_id });
+        if (!test) return sendError(res, 404, 'Test not found.');
+        assertBatchAccess(test.batch_id);
+        const manualScore = Math.max(0, Number(body.manualScore || 0));
+        const totalScore = Math.min(Number(test.max_marks), Number(attempt.auto_score || 0) + manualScore);
+        const [updated] = await db.update('exam_attempts', { id: attempt.id }, {
+          manual_score: manualScore,
+          total_score: totalScore,
+          status: 'Evaluated',
+          evaluated_by: ctx.userId,
+          evaluated_at: new Date().toISOString(),
+        });
+        // Sync to test_results
+        const existingRes = await db.findOne('test_results', { test_id: test.id, student_id: attempt.student_id });
+        if (existingRes) {
+          await db.update('test_results', { id: existingRes.id }, { obtained_marks: totalScore, remarks: body.remarks || existingRes.remarks, entered_by: ctx.userId });
+        } else {
+          await db.insert('test_results', { test_id: test.id, student_id: attempt.student_id, obtained_marks: totalScore, remarks: body.remarks || null, entered_by: ctx.userId });
+        }
+        if (body.publish && perms.can_publish_exam_results) {
+          await db.update('tests', { id: test.id }, { status: 'Published' });
+        }
+        return sendJson(res, 200, { ok: true, attempt: updated });
+      }
+
+      if (body.action === 'publish-test') {
+        if (!perms.can_publish_exam_results) {
+          return sendError(res, 403, 'Publishing exam results is restricted by administrator.', 'FORBIDDEN');
+        }
+        const test = await db.findOne('tests', { id: body.testId });
+        if (!test) return sendError(res, 404, 'Test not found.');
+        assertBatchAccess(test.batch_id);
+        const [updated] = await db.update('tests', { id: test.id }, { status: 'Published' });
+        return sendJson(res, 200, { ok: true, test: updated });
+      }
+
       if (body.action === 'enter-marks') {
         const parsed = testMarksSchema.safeParse(body);
         if (!parsed.success) return sendError(res, 400, parsed.error.issues[0]?.message || 'Invalid test marks input.');
         const test = await db.findOne('tests', { id: parsed.data.testId });
         if (!test) return sendError(res, 404, 'Test not found.');
         assertBatchAccess(test.batch_id);
+        if (!perms.can_publish_exam_results) {
+          return sendError(res, 403, 'Publishing exam results is restricted by administrator.', 'FORBIDDEN');
+        }
 
         for (const r of parsed.data.results) {
           if (r.obtainedMarks > test.max_marks) {
@@ -428,9 +542,12 @@ export default withHandler(async function handler(req, res) {
         title: d.title,
         description: d.description || null,
         test_date: d.testDate,
+        scheduled_time: body.scheduledTime || null,
+        exam_type: ['mcq', 'written', 'mixed'].includes(body.examType) ? body.examType : 'mixed',
+        duration_minutes: Number(body.durationMinutes || 30),
         max_marks: d.maxMarks,
         pass_marks: Math.min(d.passMarks, d.maxMarks),
-        status: d.status,
+        status: d.status === 'Published' && !perms.can_publish_exam_results ? 'Completed' : d.status,
       });
       return sendJson(res, 201, { ok: true, test: created });
     }
@@ -572,6 +689,36 @@ export default withHandler(async function handler(req, res) {
         }
       }
       return sendJson(res, 201, { ok: true, announcement: created });
+    }
+  }
+
+  // --- WEEKLY TIMETABLE ---
+  if (resource === 'timetable' && req.method === 'GET') {
+    const schedules = assignedBatchIds.length
+      ? await db.findAll('class_schedules', { batch_id: assignedBatchIds, is_active: true })
+      : [];
+    const batches = assignedBatchIds.length ? await db.findAll('batches', { id: assignedBatchIds }) : [];
+    const bMap = Object.fromEntries(batches.map((b) => [b.id, b.name]));
+    return sendJson(res, 200, {
+      ok: true,
+      timetable: schedules.map((s) => ({ ...s, batchName: bMap[s.batch_id] || 'Unknown' })),
+    });
+  }
+
+  // --- TEACHER PROFILE (permitted self fields only) ---
+  if (resource === 'profile') {
+    if (req.method === 'GET') {
+      return sendJson(res, 200, { ok: true, teacher: ctx.teacher, permissions: perms });
+    }
+    if (req.method === 'PATCH') {
+      const body = await readJsonBody(req);
+      const patch = {};
+      if (body.phone !== undefined) patch.phone = String(body.phone || '').trim() || null;
+      if (body.whatsapp !== undefined) patch.whatsapp = String(body.whatsapp || '').trim() || null;
+      if (body.qualification !== undefined) patch.qualification = String(body.qualification || '').trim() || null;
+      if (body.bio !== undefined) patch.bio = String(body.bio || '').trim() || null;
+      const [updated] = await db.update('teachers', { id: teacherId }, patch);
+      return sendJson(res, 200, { ok: true, teacher: updated });
     }
   }
 

@@ -39,10 +39,15 @@ Configure these in `.env` locally (never commit `.env`) and in **Vercel → Proj
    4. `supabase/migrations/004_seed_core_data.sql`
    5. `supabase/migrations/005_update_academy_contact_email.sql`
    6. `supabase/migrations/006_contact_upgrades.sql`
+   7. `supabase/migrations/007_advanced_auth_and_lms.sql`
 3. Open **Storage → Create Bucket**:
    - Name: `nqa-protected-files`
    - Public bucket: **OFF (Private)** — all homework, submissions, and study materials are accessed via short-lived signed URLs.
-4. Create the first **Super Admin** user in Supabase **Authentication → Users**, then insert their `profiles` and `user_roles` (`role = 'super_admin'`) rows via SQL Editor.
+4. Create the first **Super Admin** user via CLI (with `DB_DRIVER=supabase` and `SUPABASE_*` set in `.env`):
+   ```bash
+   npm run setup:admin -- --name "Seema Bi" --email "itsseemu00786@gmail.com"
+   ```
+   (Or create the user in Supabase **Authentication → Users** and insert their `profiles` + `user_roles` (`role = 'super_admin'`) rows via SQL Editor.)
 
 ---
 

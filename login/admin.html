@@ -35,12 +35,16 @@
             <input type="email" id="adm-id" name="identifier" class="form-control" placeholder="Enter administrator email" required autocomplete="username">
             <span class="form-error"></span>
           </div>
-          <div class="form-group" style="margin-block-end:1rem;">
+          <div class="form-group" style="margin-block-end:0.75rem;">
             <label for="adm-pass" class="form-label">Password<span class="required-mark">*</span></label>
-            <input type="password" id="adm-pass" name="password" class="form-control" placeholder="Enter administrator password" required autocomplete="current-password">
+            <div style="display:flex;gap:0.45rem;align-items:center;">
+              <input type="password" id="adm-pass" name="password" class="form-control" placeholder="Enter administrator password" required autocomplete="current-password" style="flex:1;">
+              <button type="button" class="btn btn--sm btn--outline js-toggle-password" data-target="adm-pass" aria-label="Show password" aria-pressed="false" style="min-height:46px;">Show</button>
+            </div>
             <span class="form-error"></span>
           </div>
-          <div style="text-align:end;margin-bottom:1rem;font-size:0.82rem;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:1rem;font-size:0.82rem;flex-wrap:wrap;">
+            <label class="form-check" style="margin:0;"><input type="checkbox" name="rememberMe" value="true"><span>Remember Me</span></label>
             <a href="forgot-password.html" style="color:var(--color-emerald);font-weight:600;">Forgot Password?</a>
           </div>
           <button type="submit" class="btn btn--gold" style="width:100%;">Sign In to Admin Dashboard</button>

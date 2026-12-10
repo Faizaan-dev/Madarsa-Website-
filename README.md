@@ -54,11 +54,20 @@ All contact fields are centralized in `js/config.js` (`NQA_CONTACT`) and persist
 
 ---
 
-## Key Portals
+## Key Portals & Account Creation
+- **Unified Portal Login:** `/login/index.html` (Student / Teacher / Admin tabs with Show/Hide Password, Remember Me, Forgot Password, and Contact Support)
 - **Student Login:** `/login/student.html` (supports `NQA-STU-XXXX` or email)
 - **Teacher Login:** `/login/teacher.html` (supports `NQA-TCH-XXXX` or email)
 - **Admin Login:** `/login/admin.html` (Super Admin email + password)
 - **Forgot / Reset Password:** `/login/forgot-password.html` & `/login/reset-password.html`
+
+### Initial Admin, Teacher & Student Setup
+1. **Initial Super Admin (Production/Local):**
+   ```bash
+   npm run setup:admin -- --name "Seema Bi" --email "itsseemu00786@gmail.com"
+   ```
+   Generates a strong temporary/initial password (or prompts interactively) without storing any hardcoded password in source code.
+2. **Teachers & Students:** Created securely only by an authenticated Super Admin inside **Admin Dashboard → Teachers / Students**, or automatically when Admin approves an application in **Admin Dashboard → Admissions**. Public users cannot self-register as Teachers or Admins.
 
 ---
 

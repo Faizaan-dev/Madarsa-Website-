@@ -61,6 +61,7 @@ window.NQA_NAVIGATION = (() => {
             <div class="nav__portals">
               <button class="nav__language-toggle" id="portals-toggle-btn" type="button" aria-expanded="false" data-i18n="nav.portals">Portals ▾</button>
               <div class="portals-menu" id="portals-menu" aria-label="Portal login links">
+                <a href="${root}login/index.html">Unified Portal Login</a>
                 <a href="${root}login/student.html" data-i18n="nav.studentLogin">Student Login</a>
                 <a href="${root}login/teacher.html" data-i18n="nav.teacherLogin">Teacher Login</a>
                 <a href="${root}login/admin.html" data-i18n="nav.adminLogin">Admin Login</a>
