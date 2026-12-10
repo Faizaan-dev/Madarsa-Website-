@@ -82,19 +82,19 @@
       <div class="container">
         <div class="stats-grid reveal">
           <div class="stat-card">
-            <div class="stat-card__value" data-counter-target="150">150</div>
+            <div class="stat-card__value" data-stat-key="students" data-counter-target="150">150</div>
             <div class="stat-card__label" data-i18n="stats.students">Students</div>
           </div>
           <div class="stat-card">
-            <div class="stat-card__value" data-counter-target="10">10</div>
+            <div class="stat-card__value" data-stat-key="teachers" data-counter-target="10">10</div>
             <div class="stat-card__label" data-i18n="stats.teachers">Teachers</div>
           </div>
           <div class="stat-card">
-            <div class="stat-card__value" data-counter-target="9">9</div>
+            <div class="stat-card__value" data-stat-key="courses" data-counter-target="9">9</div>
             <div class="stat-card__label" data-i18n="stats.courses">Islamic Courses</div>
           </div>
           <div class="stat-card">
-            <div class="stat-card__value" data-counter-target="2024">2024</div>
+            <div class="stat-card__value" data-stat-key="established" data-counter-target="2024">2024</div>
             <div class="stat-card__label" data-i18n="stats.established">Established in</div>
           </div>
         </div>
@@ -264,7 +264,7 @@
         </div>
 
         <div class="notice-banner reveal">
-          <span data-i18n="events.demoAlert">Demonstration Content: The items below are clearly labelled sample announcements until official academy notices are published.</span>
+          <span data-i18n="events.demoAlert">Official announcements, class schedules, and holiday notices published by Noor e Quraan Academy.</span>
         </div>
 
         <div id="events-grid-mount" class="grid grid-3"></div>
@@ -306,12 +306,12 @@
         </div>
 
         <div class="notice-banner reveal">
-          <span data-i18n="donation.pendingNotice">Online Payment Integration Pending: This section is a frontend preview only. Do not send funds here — no live UPI ID, bank details, or payment processing is active yet.</span>
+          <span data-i18n="donation.pendingNotice">Support Noor e Quraan Academy through Online Payment or Academy UPI. Direct UPI QR transfers remain pending verification until confirmed by administration.</span>
         </div>
 
         <div class="grid grid-2" style="align-items: start;">
-          <form id="donation-form" class="card card--arch reveal" novalidate>
-            <label class="form-label" data-i18n="donation.selectAmount">Select Demonstration Amount</label>
+          <form id="donation-form" class="card card--arch reveal js-donation-form" novalidate>
+            <label class="form-label" data-i18n="donation.selectAmount">Select Amount (INR)</label>
             <div class="amount-chips">
               <button type="button" class="amount-chip is-active" data-amount-chip="500">₹500</button>
               <button type="button" class="amount-chip" data-amount-chip="1000">₹1,000</button>
@@ -334,6 +334,17 @@
                 </select>
               </div>
               <div class="form-group">
+                <label for="donation-method" class="form-label">Payment Method</label>
+                <select id="donation-method" name="paymentMethod" class="form-control">
+                  <option value="upi_qr">UPI QR Transfer (Admin Verified)</option>
+                  <option value="razorpay">Online Payment Gateway</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="donation-upi-ref" class="form-label">UPI Reference / UTR (if paid via QR)</label>
+                <input type="text" id="donation-upi-ref" name="upiReference" class="form-control" placeholder="Optional UTR number">
+              </div>
+              <div class="form-group">
                 <label for="donation-name" class="form-label" data-i18n="donation.donorName">Donor Full Name<span class="required-mark">*</span></label>
                 <input type="text" id="donation-name" name="donorName" class="form-control" required>
                 <span class="form-error"></span>
@@ -351,20 +362,23 @@
             </div>
 
             <div style="margin-block-start: 1rem;">
-              <button type="submit" class="btn btn--gold" data-i18n="donation.btnDonate">Donate Now (Demo Preview)</button>
+              <button type="submit" class="btn btn--gold" data-i18n="donation.btnDonate">Proceed to Donate</button>
             </div>
-            <div id="donation-demo-status" class="notice-banner" hidden style="margin-block-start: 1rem; margin-block-end: 0;"></div>
+            <div id="donation-demo-status" class="notice-banner js-donation-status" hidden style="margin-block-start: 1rem; margin-block-end: 0;"></div>
           </form>
 
           <aside class="upi-placeholder-box reveal">
-            <span class="badge badge--gold" style="margin-block-end: 0.75rem;">UPI &amp; QR Integration Pending</span>
-            <div class="qr-frame" aria-label="QR Code Placeholder">
+            <span class="badge badge--gold" style="margin-block-end: 0.75rem;">Academy UPI &amp; Support</span>
+            <div class="qr-frame" aria-label="Academy UPI QR Code">
               <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM17 17h4v4h-4zM14 20h2"/></svg>
-              <span style="font-size: 0.75rem; font-weight: 600;">QR Placeholder</span>
+              <span style="font-size: 0.75rem; font-weight: 600;">Academy UPI QR</span>
             </div>
-            <h3 style="margin-block-end: 0.45rem;">UPI Payment Interface (Placeholder)</h3>
-            <p style="font-size: 0.88rem; color: var(--color-slate);">
-              Verified UPI ID and official QR code will be displayed here once the academy's payment gateway and bank configuration are connected in Phase 2.
+            <h3 style="margin-block-end: 0.45rem;">Direct UPI Support</h3>
+            <p id="donation-upi-display" style="font-size: 0.9rem; color: var(--color-emerald); font-weight:600;">
+              Loading academy UPI configuration...
+            </p>
+            <p id="donation-upi-note" style="font-size: 0.85rem; color: var(--color-slate);">
+              Direct UPI QR contributions are recorded as pending verification until confirmed by academy administration.
             </p>
             <a href="donation.html" class="btn btn--outline btn--sm">Open Dedicated Donation Page</a>
           </aside>
@@ -383,23 +397,26 @@
 
         <div class="grid grid-2" style="align-items: start;">
           <div class="card card--arch reveal">
-            <h3 data-i18n="contact.addressTitle">Academy Address</h3>
-            <p data-i18n="contact.addressFull">Noor e Quraan Academy, Bismillah Colony, near Metro Hospital, Rampur, Uttar Pradesh, India</p>
+            <h3 data-i18n="contact.addressTitle">Academy Contact &amp; Address</h3>
+            <p data-contact-address data-i18n="contact.addressFull">Noor e Quraan Academy, Bismillah Colony, Near Metro Hospital, Rampur, Uttar Pradesh, India.</p>
             <div style="display:grid; gap:0.65rem; margin-block: 1rem; font-size:0.92rem;">
-              <div><strong data-i18n="contact.phoneLabel">Phone Number</strong>: +91 XXXXX XXXXX (Placeholder)</div>
-              <div><strong data-i18n="contact.whatsappLabel">WhatsApp</strong>: +91 XXXXX XXXXX (Pending Verification)</div>
-              <div><strong data-i18n="contact.emailLabel">Email Address</strong>: contact@noor-e-quraan-academy.example (Placeholder)</div>
+              <div><strong data-i18n="contact.phoneLabel">Phone</strong>: <a href="tel:+918279409447" data-contact-phone data-contact-tel-btn>+91 8279-409447</a></div>
+              <div><strong>WhatsApp</strong>: <a href="https://wa.me/918279409447" target="_blank" rel="noopener noreferrer" data-contact-whatsapp data-contact-whatsapp-btn>+91 8279-409447</a></div>
+              <div><strong data-i18n="contact.emailLabel">Email Address</strong>: <a href="mailto:itsseemu00786@gmail.com" data-contact-email data-contact-email-btn>itsseemu00786@gmail.com</a></div>
+              <div><strong>Office Hours</strong>: <span data-contact-hours>Monday – Saturday, 9:00 AM – 7:00 PM (IST)</span></div>
+              <div><strong>Founder &amp; Principal</strong>: Seema Bi</div>
             </div>
-            <div style="display:flex; flex-wrap:wrap; gap:0.75rem; margin-block-start: 0.5rem;">
-              <a href="https://www.google.com/maps/search/?api=1&query=Bismillah+Colony+near+Metro+Hospital+Rampur+Uttar+Pradesh+India" target="_blank" rel="noopener noreferrer" class="btn btn--primary" data-i18n="contact.btnDirections">
-                Get Directions (Google Maps Search)
-              </a>
-              <a href="contact.html" class="btn btn--outline">Contact Page</a>
+            <div style="display:flex; flex-wrap:wrap; gap:0.65rem; margin-block-start: 0.5rem;">
+              <a href="tel:+918279409447" data-contact-tel-btn class="btn btn--primary btn--sm">Call Now</a>
+              <a href="https://wa.me/918279409447" target="_blank" rel="noopener noreferrer" data-contact-whatsapp-btn class="btn btn--gold btn--sm">Chat on WhatsApp</a>
+              <a href="mailto:itsseemu00786@gmail.com" data-contact-email-btn class="btn btn--outline btn--sm">Contact via Email</a>
+              <a href="https://www.google.com/maps/search/?api=1&query=Bismillah+Colony+near+Metro+Hospital+Rampur+Uttar+Pradesh+India" target="_blank" rel="noopener noreferrer" class="btn btn--outline btn--sm" data-i18n="contact.btnDirections">Google Maps</a>
             </div>
           </div>
 
-          <form id="contact-form" class="card reveal" novalidate>
-            <h3 data-i18n="contact.formTitle">Send a Message</h3>
+          <form id="home-contact-form" class="card reveal js-contact-form" novalidate>
+            <h3 data-i18n="contact.formTitle">Send an Enquiry</h3>
+            <input type="text" name="websiteHoneypot" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
             <div class="form-grid">
               <div class="form-group">
                 <label for="home-contact-name" class="form-label">Full Name<span class="required-mark">*</span></label>
@@ -407,13 +424,24 @@
                 <span class="form-error"></span>
               </div>
               <div class="form-group">
-                <label for="home-contact-phone" class="form-label">Phone / WhatsApp<span class="required-mark">*</span></label>
+                <label for="home-contact-phone" class="form-label">Phone Number<span class="required-mark">*</span></label>
                 <input type="tel" id="home-contact-phone" name="phone" class="form-control" required>
                 <span class="form-error"></span>
               </div>
-              <div class="form-group form-group--full">
+              <div class="form-group">
                 <label for="home-contact-email" class="form-label">Email Address</label>
                 <input type="email" id="home-contact-email" name="email" class="form-control">
+                <span class="form-error"></span>
+              </div>
+              <div class="form-group">
+                <label for="home-contact-course" class="form-label">Interested Course</label>
+                <select id="home-contact-course" name="interestedCourse" class="form-control">
+                  <option value="">Select interested course (Optional)</option>
+                </select>
+              </div>
+              <div class="form-group form-group--full">
+                <label for="home-contact-subject" class="form-label">Subject<span class="required-mark">*</span></label>
+                <input type="text" id="home-contact-subject" name="subject" class="form-control" required>
                 <span class="form-error"></span>
               </div>
               <div class="form-group form-group--full">
@@ -423,9 +451,9 @@
               </div>
             </div>
             <div style="margin-block-start: 1rem;">
-              <button type="submit" class="btn btn--primary" data-i18n="contact.btnSend">Send Message (Demo)</button>
+              <button type="submit" class="btn btn--primary" data-i18n="contact.btnSend">Send Message</button>
             </div>
-            <div id="contact-form-status" class="notice-banner notice-banner--info" hidden style="margin-block-start: 1rem; margin-block-end: 0;"></div>
+            <div id="contact-form-status" class="notice-banner notice-banner--info js-contact-status" hidden style="margin-block-start: 1rem; margin-block-end: 0;"></div>
           </form>
         </div>
       </div>

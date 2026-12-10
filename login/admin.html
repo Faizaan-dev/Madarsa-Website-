@@ -3,9 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="root-path" content="..">
   <title>Admin Login | Noor e Quraan Academy</title>
-  <meta name="description" content="Administrator login interface for Noor e Quraan Academy (Phase 1 Frontend Demo).">
   <link rel="icon" type="image/svg+xml" href="../assets/logo/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -26,23 +24,26 @@
         <div class="auth-card__header">
           <span class="auth-role-badge" data-i18n="portals.adminPortal">Admin Dashboard</span>
           <h1 style="font-size:1.75rem;" data-i18n="nav.adminLogin">Admin Login</h1>
-          <p style="font-size:0.9rem; color:var(--color-slate);">Noor e Quraan Academy</p>
+          <p style="font-size:0.9rem; color:var(--color-slate);">Noor e Quraan Academy — Super Admin Access</p>
         </div>
 
-        <div class="notice-banner" style="font-size:0.82rem;">
-          <span data-i18n="portals.demoWarning">Frontend Phase 1 Demonstration: Real authentication, database persistence, and secure sessions will be connected in Phase 2. No real passwords or private records are stored.</span>
-        </div>
+        <div id="login-status" class="notice-banner" hidden style="margin-bottom:1rem;"></div>
 
-        <form onsubmit="return false;" aria-label="Admin Login Preview Form">
+        <form id="portal-login-form" data-portal-role="super_admin" novalidate aria-label="Admin Login Form">
           <div class="form-group" style="margin-block-end:1rem;">
-            <label for="adm-id" class="form-label">Administrator Username (Phase 2 Field)</label>
-            <input type="text" id="adm-id" class="form-control" value="ADMIN-DEMO" readonly>
+            <label for="adm-id" class="form-label">Administrator Email<span class="required-mark">*</span></label>
+            <input type="email" id="adm-id" name="identifier" class="form-control" placeholder="Enter administrator email" required autocomplete="username">
+            <span class="form-error"></span>
           </div>
-          <div class="form-group" style="margin-block-end:1.25rem;">
-            <label for="adm-pass" class="form-label">Password (Disabled Until Phase 2 Auth)</label>
-            <input type="password" id="adm-pass" class="form-control" placeholder="Authentication pending backend" disabled>
+          <div class="form-group" style="margin-block-end:1rem;">
+            <label for="adm-pass" class="form-label">Password<span class="required-mark">*</span></label>
+            <input type="password" id="adm-pass" name="password" class="form-control" placeholder="Enter administrator password" required autocomplete="current-password">
+            <span class="form-error"></span>
           </div>
-          <a href="../dashboard/admin/index.html" class="btn btn--gold" style="width:100%;" data-i18n="portals.enterDemo">Enter Demo Dashboard</a>
+          <div style="text-align:end;margin-bottom:1rem;font-size:0.82rem;">
+            <a href="forgot-password.html" style="color:var(--color-emerald);font-weight:600;">Forgot Password?</a>
+          </div>
+          <button type="submit" class="btn btn--gold" style="width:100%;">Sign In to Admin Dashboard</button>
         </form>
 
         <div class="portal-switch">
@@ -56,12 +57,33 @@
     </div>
   </main>
 
+  <div id="first-login-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="first-login-title">
+    <div class="modal__panel">
+      <div class="modal__header">
+        <h2 id="first-login-title" style="margin:0;font-size:1.25rem;">Change Temporary Password</h2>
+      </div>
+      <div id="first-login-status" class="notice-banner" hidden style="margin-bottom:0.85rem;"></div>
+      <form id="first-login-password-form" class="grid" style="gap:0.85rem;">
+        <div class="form-group">
+          <label class="form-label" for="fl-p1">New Password (min 8 chars)</label>
+          <input id="fl-p1" name="newPassword" type="password" class="form-control" minlength="8" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="fl-p2">Confirm New Password</label>
+          <input id="fl-p2" name="confirmPassword" type="password" class="form-control" minlength="8" required>
+        </div>
+        <button type="submit" class="btn btn--primary">Update Password &amp; Continue</button>
+      </form>
+    </div>
+  </div>
+
   <div id="site-footer-mount"></div>
   <script src="../js/config.js"></script>
   <script src="../js/api.js"></script>
   <script src="../js/language.js"></script>
   <script src="../js/navigation.js"></script>
+  <script src="../js/validation.js"></script>
+  <script src="../js/auth.js"></script>
   <script src="../js/main.js"></script>
 </body>
 </html>
-

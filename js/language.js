@@ -1,18 +1,217 @@
-window.NQA_LANGUAGE = (()=>{
-  const translations={
-    en:{}, ur:{}, ar:{}
+window.NQA_LANGUAGE = (() => {
+  const translations = {
+    en: {
+      'nav.home': 'Home',
+      'nav.about': 'About',
+      'nav.courses': 'Courses',
+      'nav.teachers': 'Teachers',
+      'nav.gallery': 'Gallery',
+      'nav.events': 'Events',
+      'nav.fees': 'Fees',
+      'nav.donation': 'Donate',
+      'nav.admission': 'Admissions',
+      'nav.admissions': 'Admissions',
+      'nav.contact': 'Contact',
+      'nav.portals': 'Portals',
+      'nav.studentLogin': 'Student Login',
+      'nav.teacherLogin': 'Teacher Login',
+      'nav.adminLogin': 'Admin Login',
+      'hero.badge': 'Est. 2024 • Rampur, Uttar Pradesh • Online & Offline',
+      'hero.title': 'Noor e Quraan Academy',
+      'hero.subtitle': 'Enlightening Hearts Through Quranic Education',
+      'hero.description': 'Empowering children and adults through quality Quranic and Islamic education, online and offline.',
+      'hero.btnAdmission': 'Apply for Admission',
+      'hero.btnCourses': 'Explore Our Courses',
+      'hero.btnSupport': 'Support Our Academy',
+      'hero.metaEligibility': 'Boys, girls, children & adults',
+      'hero.metaMode': 'Online & Offline Classes',
+      'hero.metaHead': 'Guided by Principal Seema Bi',
+      'stats.students': 'Active Students',
+      'stats.teachers': 'Teachers',
+      'stats.courses': 'Islamic Courses',
+      'stats.established': 'Established in',
+      'about.eyebrow': 'About Our Institution',
+      'about.title': 'Nurturing Faith, Knowledge, and Character',
+      'about.subtitle': 'An Islamic and Quranic educational academy serving children and adults in Rampur and online.',
+      'about.btnLearnMore': 'Learn More About Us',
+      'courses.eyebrow': 'Academic Curriculum',
+      'courses.title': 'Our 9 Islamic & Quranic Courses',
+      'courses.subtitle': 'Structured programs tailored for boys, girls, children, and adults — available online and offline.',
+      'courses.filterAll': 'All Courses',
+      'courses.filterQuran': 'Quranic Recitation & Hifz',
+      'courses.filterStudies': 'Islamic Sciences & Studies',
+      'courses.viewAll': 'View All 9 Courses',
+      'courses.viewDetails': 'Course Details',
+      'teachers.eyebrow': 'Our Faculty',
+      'teachers.title': 'Meet Our Teachers',
+      'teachers.subtitle': 'Guided by Founder and Principal Seema Bi alongside our dedicated teachers.',
+      'admissions.eyebrow': 'Admissions Enquiry & Application',
+      'admissions.title': 'Begin Your Quranic Journey With Us',
+      'events.eyebrow': 'Academy Updates',
+      'events.title': 'Events & Announcements',
+      'gallery.eyebrow': 'Academy Media',
+      'gallery.title': 'Photo & Video Gallery',
+      'donation.eyebrow': 'Support Islamic Education',
+      'donation.title': 'Support Noor e Quraan Academy',
+      'contact.eyebrow': 'Get In Touch',
+      'contact.title': 'Contact Noor e Quraan Academy',
+      'contact.btnSend': 'Send Message',
+      'portals.studentPortal': 'Student Portal',
+      'portals.teacherPortal': 'Teacher Portal',
+      'portals.adminPortal': 'Admin Dashboard',
+      'portals.backHome': 'Back to Website',
+      'footer.privacy': 'Privacy Policy',
+      'footer.terms': 'Terms & Conditions',
+    },
+    ur: {
+      'nav.home': 'ہوم',
+      'nav.about': 'تعارف',
+      'nav.courses': 'کورسز',
+      'nav.teachers': 'اساتذہ',
+      'nav.gallery': 'گیلری',
+      'nav.events': 'اعلانات',
+      'nav.fees': 'فیس',
+      'nav.donation': 'تعاون',
+      'nav.admission': 'داخلہ',
+      'nav.admissions': 'داخلہ',
+      'nav.contact': 'رابطہ',
+      'nav.portals': 'پورٹلز',
+      'nav.studentLogin': 'طالب علم لاگ ان',
+      'nav.teacherLogin': 'استاد لاگ ان',
+      'nav.adminLogin': 'ایڈمن لاگ ان',
+      'hero.badge': 'قائم شدہ 2024 • رامپور، اتر پردیش • آن لائن اور آف لائن',
+      'hero.title': 'نورِ قرآن اکیڈمی',
+      'hero.subtitle': 'قرآنی تعلیم کے ذریعے دلوں کو منور کرنا',
+      'hero.description': 'بچوں اور بڑوں کے لیے آن لائن اور آف لائن معیاری قرآنی اور اسلامی تعلیم۔',
+      'hero.btnAdmission': 'داخلے کے لیے درخواست دیں',
+      'hero.btnCourses': 'ہمارے کورسز دیکھیں',
+      'hero.btnSupport': 'اکیڈمی کا تعاون کریں',
+      'hero.metaEligibility': 'لڑکے، لڑکیاں، بچے اور بڑے',
+      'hero.metaMode': 'آن لائن اور آف لائن کلاسز',
+      'hero.metaHead': 'بانی و پرنسپل سیما بی کی سرپرستی میں',
+      'stats.students': 'طلبہ و طالبات',
+      'stats.teachers': 'اساتذہ',
+      'stats.courses': 'اسلامی کورسز',
+      'stats.established': 'قیام',
+      'about.eyebrow': 'ادارے کا تعارف',
+      'about.title': 'ایمان، علم اور کردار کی آبیاری',
+      'about.btnLearnMore': 'مزید جانیں',
+      'courses.eyebrow': 'تعلیمی نصاب',
+      'courses.title': 'ہمارے 9 اسلامی اور قرآنی کورسز',
+      'courses.filterAll': 'تمام کورسز',
+      'courses.filterQuran': 'ناظرہ، تجوید و حفظ',
+      'courses.filterStudies': 'علومِ اسلامیہ',
+      'courses.viewAll': 'تمام کورسز دیکھیں',
+      'courses.viewDetails': 'کورس کی تفصیلات',
+      'teachers.eyebrow': 'ہمارے اساتذہ',
+      'teachers.title': 'ہمارے معزز اساتذہ',
+      'admissions.eyebrow': 'داخلہ فارم',
+      'admissions.title': 'اپنے قرآنی تعلیمی سفر کا آغاز کریں',
+      'events.eyebrow': 'اکیڈمی کی خبریں',
+      'events.title': 'تقریبات اور اعلانات',
+      'gallery.eyebrow': 'اکیڈمی میڈیا',
+      'gallery.title': 'تصاویر اور ویڈیو گیلری',
+      'donation.eyebrow': 'دینی تعلیم کی معاونت',
+      'donation.title': 'نورِ قرآن اکیڈمی کا تعاون کریں',
+      'contact.eyebrow': 'رابطہ کریں',
+      'contact.title': 'نورِ قرآن اکیڈمی سے رابطہ کریں',
+      'contact.btnSend': 'پیغام بھیجیں',
+      'portals.studentPortal': 'طالب علم پورٹل',
+      'portals.teacherPortal': 'استاد پورٹل',
+      'portals.adminPortal': 'ایڈمن ڈیش بورڈ',
+      'portals.backHome': 'ویب سائٹ پر واپس جائیں',
+      'footer.privacy': 'پرائیویسی پالیسی',
+      'footer.terms': 'شرائط و ضوابط',
+    },
+    ar: {
+      'nav.home': 'الرئيسية',
+      'nav.about': 'عن الأكاديمية',
+      'nav.courses': 'الدورات',
+      'nav.teachers': 'المعلمات',
+      'nav.gallery': 'المعرض',
+      'nav.events': 'الإعلانات',
+      'nav.fees': 'الرسوم',
+      'nav.donation': 'التبرع',
+      'nav.admission': 'القبول',
+      'nav.admissions': 'القبول',
+      'nav.contact': 'اتصل بنا',
+      'nav.portals': 'البوابات',
+      'nav.studentLogin': 'دخول الطالب',
+      'nav.teacherLogin': 'دخول المعلمة',
+      'nav.adminLogin': 'دخول الإدارة',
+      'hero.badge': 'تأسست 2024 • رامبور، الهند • عن بُعد وحضوري',
+      'hero.title': 'أكاديمية نور القرآن',
+      'hero.subtitle': 'إنارة القلوب بتعليم القرآن الكريم',
+      'hero.description': 'تقديم تعليم قرآني وإسلامي متميز للأطفال والكبار عبر الإنترنت وحضورياً.',
+      'hero.btnAdmission': 'التقديم للقبول',
+      'hero.btnCourses': 'استكشف الدورات',
+      'hero.btnSupport': 'ادعم الأكاديمية',
+      'hero.metaEligibility': 'الأولاد والبنات والأطفال والكبار',
+      'hero.metaMode': 'فصول عن بُعد وحضورية',
+      'hero.metaHead': 'بإشراف المؤسِّسة والمديرة سيما بي',
+      'stats.students': 'الطلاب النشطون',
+      'stats.teachers': 'المعلمات',
+      'stats.courses': 'الدورات الإسلامية',
+      'stats.established': 'سنة التأسيس',
+      'about.eyebrow': 'عن مؤسستنا',
+      'about.title': 'تنمية الإيمان والعلم والأخلاق',
+      'about.btnLearnMore': 'اعرف المزيد عنا',
+      'courses.eyebrow': 'المنهج الأكاديمي',
+      'courses.title': 'دوراتنا القرآنية والإسلامية التسع',
+      'courses.filterAll': 'جميع الدورات',
+      'courses.filterQuran': 'تلاوة القرآن والحفظ',
+      'courses.filterStudies': 'العلوم الإسلامية',
+      'courses.viewAll': 'عرض جميع الدورات',
+      'courses.viewDetails': 'تفاصيل الدورة',
+      'teachers.eyebrow': 'هيئة التدريس',
+      'teachers.title': 'تعرّف على معلماتنا',
+      'admissions.eyebrow': 'الاستفسار والقبول',
+      'admissions.title': 'ابدأ رحلتك القرآنية معنا',
+      'events.eyebrow': 'تحديثات الأكاديمية',
+      'events.title': 'الفعاليات والإعلانات',
+      'gallery.eyebrow': 'معرض الأكاديمية',
+      'gallery.title': 'معرض الصور والفيديو',
+      'donation.eyebrow': 'دعم التعليم الإسلامي',
+      'donation.title': 'ادعم أكاديمية نور القرآن',
+      'contact.eyebrow': 'تواصل معنا',
+      'contact.title': 'اتصل بأكاديمية نور القرآن',
+      'contact.btnSend': 'إرسال الرسالة',
+      'portals.studentPortal': 'بوابة الطالب',
+      'portals.teacherPortal': 'بوابة المعلمة',
+      'portals.adminPortal': 'لوحة الإدارة',
+      'portals.backHome': 'العودة إلى الموقع',
+      'footer.privacy': 'سياسة الخصوصية',
+      'footer.terms': 'الشروط والأحكام',
+    },
   };
-  const labels={en:'English',ur:'اردو',ar:'العربية'};
-  function init(){
-    const saved=localStorage.getItem('nqa-language')||'en';
+
+  const labels = { en: 'English', ur: 'اردو', ar: 'العربية' };
+
+  function init() {
+    const saved = localStorage.getItem('nqa-language') || 'en';
     apply(saved);
   }
-  function apply(lang){
-    const html=document.documentElement;
-    html.lang=lang==='ur'?'ur':lang==='ar'?'ar':'en';
-    html.dir=(lang==='ur'||lang==='ar')?'rtl':'ltr';
-    localStorage.setItem('nqa-language',lang);
-    document.querySelectorAll('[data-language-label]').forEach(el=>el.textContent=labels[lang]||labels.en);
+
+  function t(key, lang = null) {
+    const active = lang || document.documentElement.lang || 'en';
+    return translations[active]?.[key] || translations.en[key] || null;
   }
-  return {init,apply,labels};
+
+  function apply(lang) {
+    const safeLang = lang === 'ur' ? 'ur' : lang === 'ar' ? 'ar' : 'en';
+    const html = document.documentElement;
+    html.lang = safeLang;
+    html.dir = safeLang === 'ur' || safeLang === 'ar' ? 'rtl' : 'ltr';
+    localStorage.setItem('nqa-language', safeLang);
+    document.querySelectorAll('[data-language-label]').forEach((el) => {
+      el.textContent = labels[safeLang] || labels.en;
+    });
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      const key = el.getAttribute('data-i18n');
+      const translated = t(key, safeLang);
+      if (translated) el.textContent = translated;
+    });
+  }
+
+  return { init, apply, labels, t };
 })();

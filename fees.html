@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="root-path" content=".">
-  <title>Online Fee Payment (Preview) | Noor e Quraan Academy</title>
-  <meta name="description" content="Online fee payment interface preview for Noor e Quraan Academy. Payment gateway integration pending Phase 2.">
+  <title>Course Fees &amp; Online Fee Portal | Noor e Quraan Academy</title>
+  <meta name="description" content="Course fee structure and authenticated student fee payment portal for Noor e Quraan Academy.">
   <link rel="icon" type="image/svg+xml" href="assets/logo/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,102 +16,39 @@
   <link rel="stylesheet" href="css/responsive.css">
   <link rel="stylesheet" href="css/rtl.css">
 </head>
-<body data-page="login">
+<body data-page="fees">
   <div id="site-header-mount"></div>
 
   <main id="main-content">
     <section class="page-banner">
       <div class="container page-banner__inner">
-        <div class="breadcrumb"><a href="index.html" data-i18n="nav.home">Home</a> <span>/</span> <span data-i18n="nav.fees">Fee Payment</span></div>
-        <h1>Online Fee Payment Interface</h1>
-        <p>Frontend demonstration prepared for future secure payment gateway integration.</p>
+        <div class="breadcrumb"><a href="index.html" data-i18n="nav.home">Home</a> <span>/</span> <span data-i18n="nav.fees">Fees</span></div>
+        <h1>Academy Fee Structure &amp; Student Payment Portal</h1>
+        <p>Transparent INR fee structure managed by administration, with secure student fee payments inside the Student Portal.</p>
       </div>
     </section>
 
     <section class="section section--ivory pattern-overlay">
       <div class="container">
-        <div class="notice-banner reveal">
-          <span><strong>Payment Gateway Integration Pending:</strong> No real financial data is collected and no live payments are processed in Phase 1. Official fee amounts are marked "Contact Academy".</span>
-        </div>
-
         <div class="grid grid-2" style="align-items: start;">
-          <div class="card card--arch reveal">
-            <h2>1. Student ID Lookup (Demo)</h2>
-            <form id="fee-lookup-form" novalidate style="margin-block-end: 1.25rem;">
-              <div class="form-group">
-                <label for="fee-student-id" class="form-label">Student ID<span class="required-mark">*</span></label>
-                <div style="display:flex; gap:0.65rem; flex-wrap:wrap;">
-                  <input type="text" id="fee-student-id" name="studentId" class="form-control" placeholder="e.g., NQA-DEMO-101" style="flex:1; min-width:180px;" required>
-                  <button type="submit" class="btn btn--primary">Preview Student</button>
-                </div>
-                <span class="form-error"></span>
-              </div>
-            </form>
-
-            <div id="fee-student-preview" class="card" style="background: var(--color-ivory-warm); margin-block-end: 1.25rem;" hidden>
-              <h3 style="font-size:1.05rem;">Student Details Preview (Demo)</h3>
-              <p style="font-size:0.9rem; margin-block-end:0.35rem;"><strong>Student ID:</strong> <span id="fee-preview-id">NQA-DEMO-101</span></p>
-              <p style="font-size:0.9rem; margin-block-end:0.35rem;"><strong>Name:</strong> <span id="fee-preview-name">Demo Student Preview</span></p>
-              <p style="font-size:0.9rem; margin-block-end:0;"><strong>Academy:</strong> Noor e Quraan Academy</p>
-            </div>
-
-            <h3>2. Select Fee Category</h3>
-            <div class="form-group" style="margin-block-end: 1.25rem;">
-              <label for="fee-category-select" class="form-label">Fee Category</label>
-              <select id="fee-category-select" class="form-control">
-                <option value="admission">Admission Fee (Contact Academy)</option>
-                <option value="monthly">Monthly Fee (Contact Academy)</option>
-                <option value="pending">Pending Fee (To Be Confirmed)</option>
-              </select>
-            </div>
-
-            <div class="table-wrap" style="margin-block-end: 1.25rem;">
-              <table class="data-table" style="min-width:100%;">
-                <tbody>
-                  <tr><th>Selected Fee Category</th><td id="fee-summary-category">Admission Fee (Contact Academy)</td></tr>
-                  <tr><th>Payable Amount</th><td><span class="badge badge--gold">Contact Academy / Pending Gateway</span></td></tr>
-                  <tr><th>Payment Mode</th><td>UPI Payment Option (Pending Integration)</td></tr>
-                </tbody>
-              </table>
-            </div>
-
-            <div style="display:flex; gap:0.75rem; flex-wrap:wrap;">
-              <button type="button" id="fee-pay-demo-btn" class="btn btn--gold">Proceed to Payment (Demo)</button>
-              <button type="button" class="btn btn--outline" data-open-receipt>Preview Sample Receipt</button>
-            </div>
-            <div id="fee-payment-status" class="notice-banner" hidden style="margin-block-start:1rem; margin-block-end:0;"></div>
+          <div class="card card--arch reveal is-visible">
+            <h2>Course Fee Overview (INR)</h2>
+            <p class="card__text">Course fees are dynamically managed by Noor e Quraan Academy administration. Discounts and scholarships are applied directly to student invoices.</p>
+            <div id="fees-structure-mount" class="table-wrap"></div>
           </div>
 
-          <div class="grid" style="gap: 1.5rem;">
-            <aside class="upi-placeholder-box reveal">
-              <span class="badge badge--gold" style="margin-block-end: 0.75rem;">UPI &amp; QR Placeholder</span>
-              <div class="qr-frame" aria-label="Fee Payment QR Code Placeholder">
-                <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM17 17h4v4h-4zM14 20h2"/></svg>
-                <span style="font-size: 0.75rem; font-weight: 600;">QR Placeholder</span>
-              </div>
-              <h3>UPI Payment Gateway Ready Slot</h3>
-              <p style="font-size:0.88rem; color:var(--color-slate); margin-block-end:0;">
-                Official UPI ID and dynamic QR code generation will be enabled once a verified payment gateway is connected in Phase 2.
-              </p>
-            </aside>
-
-            <div class="card reveal">
-              <h3>Payment History (Demonstration Interface)</h3>
-              <div class="table-wrap">
-                <table class="data-table" style="min-width:100%;">
-                  <thead>
-                    <tr><th>Receipt #</th><th>Category</th><th>Amount</th><th>Action</th></tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>DEMO-RCP-001</td>
-                      <td>Admission Fee (Demo)</td>
-                      <td>Placeholder</td>
-                      <td><button type="button" class="btn btn--sm btn--outline" data-open-receipt>View Receipt</button></td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+          <div class="card reveal is-visible">
+            <h2>Pay Fees &amp; Download Receipts</h2>
+            <p class="card__text">
+              To protect student and guardian privacy, personal invoices, fee balances, online Razorpay payments, and downloadable receipts are accessible exclusively after signing in to your Student Account.
+            </p>
+            <div class="notice-banner notice-banner--info" style="margin-block:1rem;">
+              <strong>Privacy Protection:</strong> Individual student fee balances are never displayed publicly by Student ID lookup.
+            </div>
+            <div style="display:flex;gap:0.75rem;flex-wrap:wrap;">
+              <a href="login/student.html" class="btn btn--primary">Sign In to Student Portal</a>
+              <a href="https://wa.me/918279409447" target="_blank" rel="noopener noreferrer" data-contact-whatsapp-btn class="btn btn--outline">Fee Support on WhatsApp</a>
+              <a href="mailto:itsseemu00786@gmail.com" data-contact-email-btn class="btn btn--outline">Contact via Email</a>
             </div>
           </div>
         </div>
@@ -119,43 +56,12 @@
     </section>
   </main>
 
-  <!-- Receipt Modal -->
-  <div id="fee-receipt-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="receipt-modal-title">
-    <div class="modal__panel">
-      <div class="modal__header">
-        <h2 id="receipt-modal-title" style="margin-block-end:0; font-size:1.25rem;">Fee Receipt Interface (Demo)</h2>
-        <button type="button" class="modal__close" data-close-modal aria-label="Close Receipt">&times;</button>
-      </div>
-      <div class="notice-banner">
-        <strong>Demonstration Receipt Only:</strong> Not a valid financial tax or payment receipt.
-      </div>
-      <div class="table-wrap">
-        <table class="data-table" style="min-width:100%;">
-          <tbody>
-            <tr><th>Institution</th><td>Noor e Quraan Academy (Rampur, UP)</td></tr>
-            <tr><th>Receipt Number</th><td>DEMO-RCP-001</td></tr>
-            <tr><th>Student ID</th><td>NQA-DEMO-101 (Fictional)</td></tr>
-            <tr><th>Category</th><td>Admission / Monthly Fee (Demo)</td></tr>
-            <tr><th>Amount</th><td>Pending Official Fee Structure</td></tr>
-            <tr><th>Status</th><td><span class="badge badge--gold">Demo Preview</span></td></tr>
-          </tbody>
-        </table>
-      </div>
-      <div style="display:flex; justify-content:flex-end; gap:0.75rem; margin-block-start:1.25rem;">
-        <button type="button" class="btn btn--primary" onclick="window.print()">Print Preview</button>
-        <button type="button" class="btn btn--outline" data-close-modal>Close</button>
-      </div>
-    </div>
-  </div>
-
   <div id="site-footer-mount"></div>
   <script src="js/config.js"></script>
   <script src="js/api.js"></script>
   <script src="js/language.js"></script>
   <script src="js/navigation.js"></script>
   <script src="js/animations.js"></script>
-  <script src="js/validation.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>
-

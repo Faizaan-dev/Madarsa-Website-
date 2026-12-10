@@ -1,0 +1,579 @@
+import { getDbAdapter } from '../lib/db/index.mjs';
+import {
+  getQuery,
+  getTeacherBatchIds,
+  readJsonBody,
+  requireAuth,
+  sendError,
+  sendJson,
+  withHandler,
+  writeAuditLog,
+} from '../lib/http.mjs';
+import { validateUploadFile } from '../lib/security.mjs';
+import {
+  attendanceMarkSchema,
+  classSessionSchema,
+  homeworkCreateSchema,
+  testCreateSchema,
+  testMarksSchema,
+} from '../lib/validation/schemas.mjs';
+
+function todayKolkata() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+}
+
+export default withHandler(async function handler(req, res) {
+  const ctx = await requireAuth(req, res, ['teacher']);
+  if (!ctx) return;
+  if (!ctx.teacher) return sendError(res, 403, 'Teacher profile not linked.', 'FORBIDDEN');
+
+  const db = getDbAdapter();
+  const q = getQuery(req);
+  const resource = q.resource || 'overview';
+  const teacherId = ctx.teacher.id;
+  const assignedBatchIds = await getTeacherBatchIds(teacherId);
+
+  const assertBatchAccess = (batchId) => {
+    if (!batchId || !assignedBatchIds.includes(batchId)) {
+      throw Object.assign(new Error('You are not assigned to this batch.'), { statusCode: 403, code: 'FORBIDDEN' });
+    }
+  };
+
+  // --- OVERVIEW ---
+  if (resource === 'overview' && req.method === 'GET') {
+    const today = todayKolkata();
+    const [batches, courses, enrollments, sessions, homework, tests] = await Promise.all([
+      assignedBatchIds.length ? db.findAll('batches', { id: assignedBatchIds }) : [],
+      db.findAll('courses'),
+      assignedBatchIds.length ? db.findAll('enrollments', { batch_id: assignedBatchIds, status: 'active' }) : [],
+      assignedBatchIds.length ? db.findAll('class_sessions', { batch_id: assignedBatchIds }, { orderBy: 'session_date', ascending: true }) : [],
+      assignedBatchIds.length ? db.findAll('homework', { batch_id: assignedBatchIds }) : [],
+      assignedBatchIds.length ? db.findAll('tests', { batch_id: assignedBatchIds }) : [],
+    ]);
+    const courseMap = Object.fromEntries(courses.map((c) => [c.id, c.name]));
+    const uniqueStudents = new Set(enrollments.map((e) => e.student_id));
+    const todaysSessions = sessions.filter((s) => s.session_date === today && s.status !== 'Cancelled');
+    const assignedCourses = [...new Set(batches.map((b) => courseMap[b.course_id]).filter(Boolean))];
+
+    return sendJson(res, 200, {
+      ok: true,
+      today,
+      teacher: ctx.teacher,
+      metrics: {
+        assignedCoursesCount: assignedCourses.length,
+        assignedBatchesCount: batches.length,
+        assignedStudentsCount: uniqueStudents.size,
+        todaysClassesCount: todaysSessions.length,
+        activeHomeworkCount: homework.filter((h) => h.status === 'Active').length,
+        testsCount: tests.length,
+      },
+      assignedCourses,
+      batches: batches.map((b) => ({
+        ...b,
+        courseName: courseMap[b.course_id] || 'Unknown',
+        enrolledCount: enrollments.filter((e) => e.batch_id === b.id).length,
+      })),
+      todaysSessions,
+    });
+  }
+
+  // --- STUDENTS IN ASSIGNED BATCHES ---
+  if (resource === 'students' && req.method === 'GET') {
+    if (!assignedBatchIds.length) return sendJson(res, 200, { ok: true, students: [] });
+    const [enrollments, students, batches, courses] = await Promise.all([
+      db.findAll('enrollments', { batch_id: assignedBatchIds, status: 'active' }),
+      db.findAll('students', { status: 'active' }),
+      db.findAll('batches', { id: assignedBatchIds }),
+      db.findAll('courses'),
+    ]);
+    const batchMap = Object.fromEntries(batches.map((b) => [b.id, b.name]));
+    const courseMap = Object.fromEntries(courses.map((c) => [c.id, c.name]));
+    const allowedIds = new Set(enrollments.map((e) => e.student_id));
+    let list = students
+      .filter((s) => allowedIds.has(s.id) || assignedBatchIds.includes(s.batch_id))
+      .map((s) => ({
+        id: s.id,
+        student_code: s.student_code,
+        full_name: s.full_name,
+        batch_id: s.batch_id,
+        batchName: batchMap[s.batch_id] || 'Unknown',
+        course_id: s.course_id,
+        courseName: courseMap[s.course_id] || 'Unknown',
+        status: s.status,
+      }));
+    if (q.batchId) {
+      assertBatchAccess(q.batchId);
+      list = list.filter((s) => s.batch_id === q.batchId);
+    }
+    return sendJson(res, 200, { ok: true, students: list });
+  }
+
+  // --- LIVE CLASS SESSIONS & MEET LINKS ---
+  if (resource === 'sessions') {
+    if (req.method === 'GET') {
+      const sessions = assignedBatchIds.length
+        ? await db.findAll('class_sessions', { batch_id: assignedBatchIds }, { orderBy: 'session_date', ascending: false })
+        : [];
+      const batches = assignedBatchIds.length ? await db.findAll('batches', { id: assignedBatchIds }) : [];
+      const batchMap = Object.fromEntries(batches.map((b) => [b.id, b.name]));
+      return sendJson(res, 200, {
+        ok: true,
+        sessions: sessions.map((s) => ({ ...s, batchName: batchMap[s.batch_id] || 'Unknown' })),
+      });
+    }
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const parsed = classSessionSchema.safeParse(body);
+      if (!parsed.success) return sendError(res, 400, parsed.error.issues[0]?.message || 'Invalid class session.');
+      assertBatchAccess(parsed.data.batchId);
+      const batch = await db.findOne('batches', { id: parsed.data.batchId });
+      const created = await db.insert('class_sessions', {
+        batch_id: batch.id,
+        course_id: batch.course_id,
+        teacher_id: teacherId,
+        title: parsed.data.title,
+        session_date: parsed.data.sessionDate,
+        start_time: parsed.data.startTime,
+        end_time: parsed.data.endTime,
+        timezone: 'Asia/Kolkata',
+        meet_link: parsed.data.meetLink || batch.meet_link || null,
+        status: parsed.data.status,
+        notes: parsed.data.notes || null,
+      });
+      return sendJson(res, 201, { ok: true, session: created });
+    }
+    if (req.method === 'PATCH') {
+      const body = await readJsonBody(req);
+      if (!body.id) return sendError(res, 400, 'Session ID is required.');
+      const existing = await db.findOne('class_sessions', { id: body.id });
+      if (!existing) return sendError(res, 404, 'Session not found.');
+      assertBatchAccess(existing.batch_id);
+
+      const patch = {};
+      for (const [k, col] of [
+        ['title', 'title'], ['sessionDate', 'session_date'], ['startTime', 'start_time'],
+        ['endTime', 'end_time'], ['meetLink', 'meet_link'], ['status', 'status'], ['notes', 'notes'],
+      ]) {
+        if (body[k] !== undefined) patch[col] = body[k];
+      }
+      const [updated] = await db.update('class_sessions', { id: body.id }, patch);
+      return sendJson(res, 200, { ok: true, session: updated });
+    }
+  }
+
+  // --- ATTENDANCE ---
+  if (resource === 'attendance') {
+    if (req.method === 'GET') {
+      if (!assignedBatchIds.length) return sendJson(res, 200, { ok: true, attendance: [] });
+      const [records, students, batches] = await Promise.all([
+        db.findAll('attendance', { batch_id: assignedBatchIds }, { orderBy: 'attendance_date', ascending: false }),
+        db.findAll('students'),
+        db.findAll('batches', { id: assignedBatchIds }),
+      ]);
+      const stuMap = Object.fromEntries(students.map((s) => [s.id, s]));
+      const batchMap = Object.fromEntries(batches.map((b) => [b.id, b.name]));
+      let list = records.map((r) => ({
+        ...r,
+        studentCode: stuMap[r.student_id]?.student_code || '',
+        studentName: stuMap[r.student_id]?.full_name || 'Unknown',
+        batchName: batchMap[r.batch_id] || 'Unknown',
+      }));
+      if (q.batchId) {
+        assertBatchAccess(q.batchId);
+        list = list.filter((r) => r.batch_id === q.batchId);
+      }
+      if (q.date) list = list.filter((r) => r.attendance_date === q.date);
+      if (q.format === 'csv') {
+        const headers = ['Date', 'Batch', 'Student ID', 'Student Name', 'Status', 'Remarks'];
+        const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const csv = [headers.join(','), ...list.map((r) => [r.attendance_date, r.batchName, r.studentCode, r.studentName, r.status, r.remarks].map(esc).join(','))].join('\n');
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="teacher-attendance-report.csv"');
+        return res.end(csv);
+      }
+      return sendJson(res, 200, { ok: true, attendance: list });
+    }
+
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const parsed = attendanceMarkSchema.safeParse(body);
+      if (!parsed.success) return sendError(res, 400, parsed.error.issues[0]?.message || 'Invalid attendance input.');
+      const d = parsed.data;
+      assertBatchAccess(d.batchId);
+
+      const enrollments = await db.findAll('enrollments', { batch_id: d.batchId, status: 'active' });
+      const batchStudents = await db.findAll('students', { batch_id: d.batchId, status: 'active' });
+      const validStudentIds = new Set([...enrollments.map((e) => e.student_id), ...batchStudents.map((s) => s.id)]);
+
+      const saved = [];
+      for (const rec of d.records) {
+        if (!validStudentIds.has(rec.studentId)) {
+          return sendError(res, 403, 'Student does not belong to this assigned batch.', 'FORBIDDEN');
+        }
+        const existing = await db.findOne('attendance', {
+          batch_id: d.batchId,
+          student_id: rec.studentId,
+          attendance_date: d.attendanceDate,
+        });
+        if (existing) {
+          const [upd] = await db.update('attendance', { id: existing.id }, {
+            status: rec.status,
+            remarks: rec.remarks || null,
+            class_session_id: d.classSessionId || existing.class_session_id || null,
+            marked_by: ctx.userId,
+          });
+          saved.push(upd);
+        } else {
+          const ins = await db.insert('attendance', {
+            class_session_id: d.classSessionId || null,
+            batch_id: d.batchId,
+            student_id: rec.studentId,
+            attendance_date: d.attendanceDate,
+            status: rec.status,
+            remarks: rec.remarks || null,
+            marked_by: ctx.userId,
+          });
+          saved.push(ins);
+        }
+      }
+
+      await writeAuditLog({
+        actorUserId: ctx.userId,
+        actorRole: ctx.role,
+        action: 'attendance_marked',
+        entityType: 'attendance',
+        entityId: d.batchId,
+        details: { date: d.attendanceDate, count: saved.length },
+        req,
+      });
+      return sendJson(res, 200, { ok: true, count: saved.length, records: saved });
+    }
+  }
+
+  // --- HOMEWORK & SUBMISSIONS ---
+  if (resource === 'homework') {
+    if (req.method === 'GET') {
+      if (!assignedBatchIds.length) return sendJson(res, 200, { ok: true, homework: [], submissions: [] });
+      const [hw, subs, batches, students] = await Promise.all([
+        db.findAll('homework', { batch_id: assignedBatchIds }, { orderBy: 'created_at', ascending: false }),
+        db.findAll('homework_submissions'),
+        db.findAll('batches', { id: assignedBatchIds }),
+        db.findAll('students'),
+      ]);
+      const batchMap = Object.fromEntries(batches.map((b) => [b.id, b.name]));
+      const stuMap = Object.fromEntries(students.map((s) => [s.id, s]));
+      const hwIds = new Set(hw.map((h) => h.id));
+      const enrichedSubs = [];
+      for (const s of subs) {
+        if (!hwIds.has(s.homework_id)) continue;
+        let downloadUrl = null;
+        if (s.attachment_path) {
+          downloadUrl = (await db.storageGetSignedUrl({ storagePath: s.attachment_path, userId: ctx.userId })).url;
+        }
+        enrichedSubs.push({
+          ...s,
+          studentName: stuMap[s.student_id]?.full_name || 'Unknown',
+          studentCode: stuMap[s.student_id]?.student_code || '',
+          downloadUrl,
+        });
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        homework: hw.map((h) => ({ ...h, batchName: batchMap[h.batch_id] || 'Unknown' })),
+        submissions: enrichedSubs,
+      });
+    }
+
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const parsed = homeworkCreateSchema.safeParse(body);
+      if (!parsed.success) return sendError(res, 400, parsed.error.issues[0]?.message || 'Invalid homework data.');
+      const d = parsed.data;
+      assertBatchAccess(d.batchId);
+      const batch = await db.findOne('batches', { id: d.batchId });
+
+      let attachmentPath = null;
+      let attachmentName = null;
+      if (d.attachmentBase64 && d.attachmentName) {
+        const buf = Buffer.from(d.attachmentBase64.replace(/^data:[^;]+;base64,/, ''), 'base64');
+        const check = validateUploadFile(d.attachmentName, buf.length, 5);
+        if (!check.ok) return sendError(res, 400, check.error);
+        const saved = await db.storageSave({ folder: `homework/${batch.id}`, filename: check.safeFilename, buffer: buf });
+        attachmentPath = saved.storagePath;
+        attachmentName = check.safeFilename;
+      }
+
+      const hw = await db.insert('homework', {
+        batch_id: batch.id,
+        course_id: batch.course_id,
+        teacher_id: teacherId,
+        title: d.title,
+        description: d.description,
+        due_date: d.dueDate,
+        attachment_path: attachmentPath,
+        attachment_name: attachmentName,
+        status: 'Active',
+      });
+      return sendJson(res, 201, { ok: true, homework: hw });
+    }
+
+    if (req.method === 'PATCH') {
+      const body = await readJsonBody(req);
+      const { submissionId, feedback, grade } = body;
+      if (!submissionId) return sendError(res, 400, 'Submission ID is required.');
+      const sub = await db.findOne('homework_submissions', { id: submissionId });
+      if (!sub) return sendError(res, 404, 'Submission not found.');
+      const hw = await db.findOne('homework', { id: sub.homework_id });
+      assertBatchAccess(hw?.batch_id);
+      const [updated] = await db.update('homework_submissions', { id: submissionId }, {
+        feedback: feedback || null,
+        grade: grade || null,
+        status: 'Reviewed',
+        reviewed_by: ctx.userId,
+        reviewed_at: new Date().toISOString(),
+      });
+      return sendJson(res, 200, { ok: true, submission: updated });
+    }
+  }
+
+  // --- TESTS & TEST MARKS ---
+  if (resource === 'tests') {
+    if (req.method === 'GET') {
+      if (!assignedBatchIds.length) return sendJson(res, 200, { ok: true, tests: [], results: [] });
+      const [tests, results, batches, students] = await Promise.all([
+        db.findAll('tests', { batch_id: assignedBatchIds }, { orderBy: 'test_date', ascending: false }),
+        db.findAll('test_results'),
+        db.findAll('batches', { id: assignedBatchIds }),
+        db.findAll('students'),
+      ]);
+      const batchMap = Object.fromEntries(batches.map((b) => [b.id, b.name]));
+      const stuMap = Object.fromEntries(students.map((s) => [s.id, s]));
+      const testIds = new Set(tests.map((t) => t.id));
+      const filteredResults = results
+        .filter((r) => testIds.has(r.test_id))
+        .map((r) => ({
+          ...r,
+          studentName: stuMap[r.student_id]?.full_name || 'Unknown',
+          studentCode: stuMap[r.student_id]?.student_code || '',
+        }));
+
+      if (q.format === 'csv') {
+        const testMap = Object.fromEntries(tests.map((t) => [t.id, t]));
+        const headers = ['Test', 'Date', 'Student ID', 'Student Name', 'Obtained', 'Max Marks', 'Remarks'];
+        const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const csv = [
+          headers.join(','),
+          ...filteredResults.map((r) => {
+            const t = testMap[r.test_id];
+            return [t?.title, t?.test_date, r.studentCode, r.studentName, r.obtained_marks, t?.max_marks, r.remarks].map(esc).join(',');
+          }),
+        ].join('\n');
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="teacher-academic-report.csv"');
+        return res.end(csv);
+      }
+
+      return sendJson(res, 200, {
+        ok: true,
+        tests: tests.map((t) => ({ ...t, batchName: batchMap[t.batch_id] || 'Unknown' })),
+        results: filteredResults,
+      });
+    }
+
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (body.action === 'enter-marks') {
+        const parsed = testMarksSchema.safeParse(body);
+        if (!parsed.success) return sendError(res, 400, parsed.error.issues[0]?.message || 'Invalid test marks input.');
+        const test = await db.findOne('tests', { id: parsed.data.testId });
+        if (!test) return sendError(res, 404, 'Test not found.');
+        assertBatchAccess(test.batch_id);
+
+        for (const r of parsed.data.results) {
+          if (r.obtainedMarks > test.max_marks) {
+            return sendError(res, 400, `Obtained marks (${r.obtainedMarks}) cannot exceed maximum marks (${test.max_marks}).`);
+          }
+          const existing = await db.findOne('test_results', { test_id: test.id, student_id: r.studentId });
+          if (existing) {
+            await db.update('test_results', { id: existing.id }, {
+              obtained_marks: r.obtainedMarks,
+              remarks: r.remarks || null,
+              entered_by: ctx.userId,
+            });
+          } else {
+            await db.insert('test_results', {
+              test_id: test.id,
+              student_id: r.studentId,
+              obtained_marks: r.obtainedMarks,
+              remarks: r.remarks || null,
+              entered_by: ctx.userId,
+            });
+          }
+        }
+        await db.update('tests', { id: test.id }, { status: 'Published' });
+        return sendJson(res, 200, { ok: true, count: parsed.data.results.length });
+      }
+
+      const parsed = testCreateSchema.safeParse(body);
+      if (!parsed.success) return sendError(res, 400, parsed.error.issues[0]?.message || 'Invalid test input.');
+      const d = parsed.data;
+      assertBatchAccess(d.batchId);
+      const batch = await db.findOne('batches', { id: d.batchId });
+      const created = await db.insert('tests', {
+        batch_id: batch.id,
+        course_id: batch.course_id,
+        teacher_id: teacherId,
+        title: d.title,
+        description: d.description || null,
+        test_date: d.testDate,
+        max_marks: d.maxMarks,
+        pass_marks: Math.min(d.passMarks, d.maxMarks),
+        status: d.status,
+      });
+      return sendJson(res, 201, { ok: true, test: created });
+    }
+  }
+
+  // --- STUDENT PROGRESS ---
+  if (resource === 'progress') {
+    if (req.method === 'GET') {
+      if (!assignedBatchIds.length) return sendJson(res, 200, { ok: true, progress: [] });
+      const [progress, students] = await Promise.all([
+        db.findAll('student_progress', { batch_id: assignedBatchIds }, { orderBy: 'updated_at', ascending: false }),
+        db.findAll('students'),
+      ]);
+      const stuMap = Object.fromEntries(students.map((s) => [s.id, s]));
+      return sendJson(res, 200, {
+        ok: true,
+        progress: progress.map((p) => ({
+          ...p,
+          studentName: stuMap[p.student_id]?.full_name || 'Unknown',
+          studentCode: stuMap[p.student_id]?.student_code || '',
+        })),
+      });
+    }
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const { studentId, batchId, lessonTitle, completionPercentage, remarks } = body;
+      assertBatchAccess(batchId);
+      const stu = await db.findOne('students', { id: studentId });
+      if (!stu || stu.batch_id !== batchId) return sendError(res, 403, 'Student is not in this batch.');
+      const pct = Math.max(0, Math.min(100, Number(completionPercentage || 0)));
+      const created = await db.insert('student_progress', {
+        student_id: studentId,
+        course_id: stu.course_id,
+        batch_id: batchId,
+        lesson_title: String(lessonTitle || 'Lesson Update').trim(),
+        completion_percentage: pct,
+        remarks: remarks || null,
+        updated_by: ctx.userId,
+      });
+      return sendJson(res, 201, { ok: true, progress: created });
+    }
+  }
+
+  // --- STUDY MATERIALS & RECORDINGS ---
+  if (resource === 'materials') {
+    if (req.method === 'GET') {
+      const items = assignedBatchIds.length
+        ? await db.findAll('study_materials', { batch_id: assignedBatchIds }, { orderBy: 'created_at', ascending: false })
+        : [];
+      return sendJson(res, 200, { ok: true, materials: items });
+    }
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+      assertBatchAccess(body.batchId);
+      const batch = await db.findOne('batches', { id: body.batchId });
+      let filePath = null;
+      if (body.fileBase64 && body.fileName) {
+        const buf = Buffer.from(body.fileBase64.replace(/^data:[^;]+;base64,/, ''), 'base64');
+        const check = validateUploadFile(body.fileName, buf.length, 5);
+        if (!check.ok) return sendError(res, 400, check.error);
+        filePath = (await db.storageSave({ folder: `materials/${batch.id}`, filename: check.safeFilename, buffer: buf })).storagePath;
+      }
+      const created = await db.insert('study_materials', {
+        course_id: batch.course_id,
+        batch_id: batch.id,
+        teacher_id: teacherId,
+        title: String(body.title || '').trim(),
+        description: body.description || null,
+        material_type: body.materialType || 'PDF',
+        file_path: filePath,
+        external_url: body.externalUrl || null,
+        is_published: true,
+      });
+      return sendJson(res, 201, { ok: true, material: created });
+    }
+  }
+
+  if (resource === 'recordings') {
+    if (req.method === 'GET') {
+      const items = assignedBatchIds.length
+        ? await db.findAll('class_recordings', { batch_id: assignedBatchIds }, { orderBy: 'recorded_date', ascending: false })
+        : [];
+      return sendJson(res, 200, { ok: true, recordings: items });
+    }
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+      assertBatchAccess(body.batchId);
+      const batch = await db.findOne('batches', { id: body.batchId });
+      const created = await db.insert('class_recordings', {
+        class_session_id: body.classSessionId || null,
+        batch_id: batch.id,
+        course_id: batch.course_id,
+        teacher_id: teacherId,
+        title: String(body.title || '').trim(),
+        recording_url: body.recordingUrl || null,
+        recorded_date: body.recordedDate || todayKolkata(),
+        duration_minutes: body.durationMinutes ? Number(body.durationMinutes) : null,
+      });
+      return sendJson(res, 201, { ok: true, recording: created });
+    }
+  }
+
+  // --- BATCH ANNOUNCEMENTS ---
+  if (resource === 'announcements') {
+    if (req.method === 'GET') {
+      const all = await db.findAll('announcements', { is_published: true }, { orderBy: 'publish_date', ascending: false });
+      const visible = all.filter(
+        (a) =>
+          a.target_scope === 'all_teachers' ||
+          a.target_scope === 'all_users' ||
+          a.target_scope === 'public' ||
+          (a.target_scope === 'batch' && assignedBatchIds.includes(a.target_batch_id))
+      );
+      return sendJson(res, 200, { ok: true, announcements: visible });
+    }
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+      assertBatchAccess(body.batchId);
+      const created = await db.insert('announcements', {
+        title: String(body.title || '').trim(),
+        content: String(body.content || '').trim(),
+        category: body.category || 'Class Update',
+        target_scope: 'batch',
+        target_batch_id: body.batchId,
+        priority: body.priority || 'normal',
+        is_published: true,
+        created_by: ctx.userId,
+      });
+      const stus = await db.findAll('students', { batch_id: body.batchId, status: 'active' });
+      for (const s of stus) {
+        if (s.user_id) {
+          await db.insert('notifications', {
+            user_id: s.user_id,
+            title: created.title,
+            message: created.content.slice(0, 200),
+            category: created.category,
+            is_read: false,
+          });
+        }
+      }
+      return sendJson(res, 201, { ok: true, announcement: created });
+    }
+  }
+
+  return sendError(res, 400, 'Unknown teacher resource.');
+});

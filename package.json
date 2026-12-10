@@ -1,0 +1,23 @@
+{
+  "name": "noor-e-quraan-academy-lms",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Noor e Quraan Academy Full-Stack Online Madrasa Learning Management System (LMS)",
+  "scripts": {
+    "dev": "node server.mjs",
+    "seed:demo": "node scripts/seed-demo.mjs",
+    "build": "node scripts/build.mjs",
+    "lint": "node scripts/lint.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:e2e": "node --test tests/e2e.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "razorpay": "^2.9.6",
+    "zod": "^3.24.2"
+  }
+}

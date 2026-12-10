@@ -1,1 +1,81 @@
-<!DOCTYPE html><html lang="en" dir="ltr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Teacher Dashboard Demo | Noor e Quraan Academy</title><link rel="stylesheet" href="../../css/variables.css"><link rel="stylesheet" href="../../css/style.css"><link rel="stylesheet" href="../../css/components.css"><link rel="stylesheet" href="../../css/dashboard.css"><link rel="stylesheet" href="../../css/responsive.css"><link rel="stylesheet" href="../../css/rtl.css"></head><body><div class="dashboard-shell"><aside class="dashboard-sidebar" id="dashboard-sidebar"><div class="dashboard-brand"><div class="nav__logo">نور</div><strong>Teacher Demo</strong></div><ul class="dashboard-nav"><li><a class="is-active" href="index.html">Overview</a></li><li><a href="../../courses.html">Courses</a></li><li><a href="../../teachers.html">Faculty</a></li><li><a href="../../events.html">Announcements</a></li><li><a href="../../index.html">Back to Website</a></li></ul></aside><main class="dashboard-main"><header class="dashboard-topbar"><div><button class="dashboard-menu-toggle" type="button" aria-controls="dashboard-sidebar" aria-expanded="false">☰</button><strong>Teacher Overview</strong></div><span class="badge badge--gold">Demo Data</span></header><div class="dashboard-content"><div class="notice-banner">Frontend demonstration only. Attendance and student records are not connected to a live system.</div><div class="dashboard-grid" style="margin-top:1rem"><article class="metric-card"><span>Assigned Classes</span><strong>—</strong></article><article class="metric-card"><span>Today’s Students</span><strong>—</strong></article><article class="metric-card"><span>Course Materials</span><strong>9</strong></article></div><div class="dashboard-table"><table class="data-table"><thead><tr><th>Feature</th><th>Status</th></tr></thead><tbody><tr><td>Class Schedule</td><td>Available after backend integration</td></tr><tr><td>Attendance</td><td>Demo interface only</td></tr><tr><td>Student Progress</td><td>Pending data integration</td></tr></tbody></table></div></div></main></div><script>document.querySelector('.dashboard-menu-toggle')?.addEventListener('click',function(){const s=document.getElementById('dashboard-sidebar');const open=s.classList.toggle('is-open');this.setAttribute('aria-expanded',String(open))})</script></body></html>
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Teacher Dashboard | Noor e Quraan Academy</title>
+  <link rel="icon" type="image/svg+xml" href="../../assets/logo/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Playfair+Display:wght@600;700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../css/variables.css">
+  <link rel="stylesheet" href="../../css/style.css">
+  <link rel="stylesheet" href="../../css/components.css">
+  <link rel="stylesheet" href="../../css/dashboard.css">
+  <link rel="stylesheet" href="../../css/rtl.css">
+</head>
+<body style="visibility:hidden;">
+  <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+  <div class="dashboard-shell">
+    <aside class="dashboard-sidebar" id="dashboard-sidebar" aria-label="Teacher Navigation">
+      <div class="dashboard-brand">
+        <div class="nav__logo">نور</div>
+        <div>
+          <strong>Teacher Portal</strong>
+          <span>Noor e Quraan Academy</span>
+        </div>
+      </div>
+      <ul class="dashboard-nav">
+        <li><button type="button" class="is-active" data-tab="overview">Overview</button></li>
+        <li><button type="button" data-tab="students">Assigned Students</button></li>
+        <li><button type="button" data-tab="sessions">Live Classes &amp; Meet</button></li>
+        <li><button type="button" data-tab="attendance">Attendance</button></li>
+        <li><button type="button" data-tab="homework">Homework &amp; Submissions</button></li>
+        <li><button type="button" data-tab="tests">Tests &amp; Marks</button></li>
+        <li><button type="button" data-tab="progress">Student Progress</button></li>
+        <li><button type="button" data-tab="materials">Materials &amp; Recordings</button></li>
+        <li><button type="button" data-tab="announcements">Batch Notices</button></li>
+        <li><button type="button" data-tab="account">Account Settings</button></li>
+        <li><button type="button" id="dash-logout-btn" style="color:#fca5a5;">Logout</button></li>
+      </ul>
+    </aside>
+
+    <main class="dashboard-main">
+      <header class="dashboard-topbar">
+        <div class="dashboard-topbar__left">
+          <button class="dashboard-menu-toggle" type="button" aria-controls="dashboard-sidebar" aria-expanded="false" aria-label="Toggle menu">☰</button>
+          <div>
+            <strong style="color:var(--color-emerald);">Faculty Workspace</strong>
+            <div id="dash-user-meta" style="font-size:0.76rem;color:var(--color-slate);">Loading...</div>
+          </div>
+        </div>
+        <div class="dashboard-topbar__right">
+          <select id="dash-lang-select" class="form-control" style="min-height:38px;width:auto;padding:0.3rem 0.6rem;" aria-label="Language">
+            <option value="en">English</option><option value="ur">اردو</option><option value="ar">العربية</option>
+          </select>
+          <div class="notif-wrap">
+            <button type="button" id="dash-notif-btn" class="notif-btn" aria-label="Notifications">
+              🔔 <span id="dash-notif-count" class="notif-count" hidden>0</span>
+            </button>
+            <div id="dash-notif-dropdown" class="notif-dropdown" hidden>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
+                <strong>Notifications</strong>
+                <button type="button" id="dash-notif-markall" class="btn btn--sm btn--outline">Mark all read</button>
+              </div>
+              <div id="dash-notif-list"></div>
+            </div>
+          </div>
+          <a href="../../index.html" class="btn btn--sm btn--outline">Website</a>
+        </div>
+      </header>
+      <div id="dashboard-content" class="dashboard-content"><div class="skeleton"></div></div>
+    </main>
+  </div>
+
+  <script src="../../js/config.js"></script>
+  <script src="../../js/api.js"></script>
+  <script src="../../js/language.js"></script>
+  <script src="../../js/dashboard-common.js"></script>
+  <script src="../../js/teacher-dashboard.js"></script>
+</body>
+</html>

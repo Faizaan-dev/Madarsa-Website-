@@ -1,0 +1,271 @@
+import { getDbAdapter } from '../lib/db/index.mjs';
+import {
+  getQuery,
+  readJsonBody,
+  requireAuth,
+  sendError,
+  sendJson,
+  withHandler,
+} from '../lib/http.mjs';
+import { validateUploadFile } from '../lib/security.mjs';
+import { homeworkSubmitSchema } from '../lib/validation/schemas.mjs';
+
+function todayKolkata() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+}
+
+export default withHandler(async function handler(req, res) {
+  const ctx = await requireAuth(req, res, ['student']);
+  if (!ctx) return;
+  if (!ctx.student) return sendError(res, 403, 'Student profile not linked.', 'FORBIDDEN');
+
+  const db = getDbAdapter();
+  const q = getQuery(req);
+  const resource = q.resource || 'overview';
+  const student = ctx.student;
+
+  const activeEnrollments = await db.findAll('enrollments', { student_id: student.id, status: 'active' });
+  const batchIds = [...new Set([student.batch_id, ...activeEnrollments.map((e) => e.batch_id)].filter(Boolean))];
+
+  // --- OVERVIEW / PROFILE ---
+  if (resource === 'overview' && req.method === 'GET') {
+    const today = todayKolkata();
+    const [course, batch, sessions, attendance, homework, submissions, testResults, progress, invoices, announcements] =
+      await Promise.all([
+        student.course_id ? db.findOne('courses', { id: student.course_id }) : null,
+        student.batch_id ? db.findOne('batches', { id: student.batch_id }) : null,
+        batchIds.length ? db.findAll('class_sessions', { batch_id: batchIds }, { orderBy: 'session_date', ascending: true }) : [],
+        db.findAll('attendance', { student_id: student.id }, { orderBy: 'attendance_date', ascending: false }),
+        batchIds.length ? db.findAll('homework', { batch_id: batchIds }, { orderBy: 'due_date', ascending: false }) : [],
+        db.findAll('homework_submissions', { student_id: student.id }),
+        db.findAll('test_results', { student_id: student.id }),
+        db.findAll('student_progress', { student_id: student.id }, { orderBy: 'updated_at', ascending: false }),
+        db.findAll('invoices', { student_id: student.id }, { orderBy: 'due_date', ascending: false }),
+        db.findAll('announcements', { is_published: true }, { orderBy: 'publish_date', ascending: false }),
+      ]);
+
+    const teacher = batch?.teacher_id ? await db.findOne('teachers', { id: batch.teacher_id }) : null;
+    const presentCount = attendance.filter((a) => a.status === 'Present' || a.status === 'Late').length;
+    const attendancePct = attendance.length ? Math.round((presentCount / attendance.length) * 100) : 100;
+
+    const totalDue = invoices.reduce((sum, i) => sum + Math.max(0, Number(i.net_amount) - Number(i.paid_amount)), 0);
+    const upcomingClasses = sessions.filter((s) => s.session_date >= today && s.status !== 'Cancelled');
+    const submittedIds = new Set(submissions.map((s) => s.homework_id));
+    const pendingHomework = homework.filter((h) => h.status === 'Active' && !submittedIds.has(h.id)).length;
+
+    const nowIso = new Date().toISOString();
+    const visibleAnnouncements = announcements.filter(
+      (a) =>
+        (!a.expires_at || a.expires_at > nowIso) &&
+        (a.target_scope === 'all_students' ||
+          a.target_scope === 'all_users' ||
+          a.target_scope === 'public' ||
+          (a.target_scope === 'course' && a.target_course_id === student.course_id) ||
+          (a.target_scope === 'batch' && batchIds.includes(a.target_batch_id)) ||
+          (a.target_scope === 'student' && a.target_student_id === student.id))
+    );
+
+    const avgProgress = progress.length
+      ? Math.round(progress.reduce((s, p) => s + Number(p.completion_percentage || 0), 0) / progress.length)
+      : 0;
+
+    return sendJson(res, 200, {
+      ok: true,
+      today,
+      profile: {
+        id: student.id,
+        studentCode: student.student_code,
+        fullName: student.full_name,
+        email: student.email,
+        phone: student.phone,
+        whatsapp: student.whatsapp,
+        guardianName: student.guardian_name,
+        address: student.address,
+        admissionDate: student.admission_date,
+        status: student.status,
+      },
+      enrolledCourse: course ? { id: course.id, name: course.name, level: course.level, duration: course.duration } : null,
+      assignedBatch: batch
+        ? {
+            id: batch.id,
+            batchCode: batch.batch_code,
+            name: batch.name,
+            classDays: batch.class_days,
+            startTime: batch.start_time,
+            endTime: batch.end_time,
+            timezone: batch.timezone,
+            meetLink: batch.meet_link,
+          }
+        : null,
+      assignedTeacher: teacher ? { fullName: teacher.full_name, roleTitle: teacher.role_title } : null,
+      metrics: {
+        attendancePercentage: attendancePct,
+        upcomingClassesCount: upcomingClasses.length,
+        pendingHomeworkCount: pendingHomework,
+        totalFeeDue: totalDue,
+        courseProgressPercentage: avgProgress,
+        testCount: testResults.length,
+        unreadAnnouncements: visibleAnnouncements.length,
+      },
+      announcements: visibleAnnouncements.slice(0, 8),
+    });
+  }
+
+  // --- LIVE CLASSES & RECORDINGS ---
+  if (resource === 'classes' && req.method === 'GET') {
+    const today = todayKolkata();
+    const [sessions, recordings, teachers] = await Promise.all([
+      batchIds.length ? db.findAll('class_sessions', { batch_id: batchIds }, { orderBy: 'session_date', ascending: true }) : [],
+      batchIds.length ? db.findAll('class_recordings', { batch_id: batchIds }, { orderBy: 'recorded_date', ascending: false }) : [],
+      db.findAll('teachers'),
+    ]);
+    const tMap = Object.fromEntries(teachers.map((t) => [t.id, t.full_name]));
+    const enrichedSessions = sessions.map((s) => ({ ...s, teacherName: tMap[s.teacher_id] || 'Academy Teacher' }));
+    return sendJson(res, 200, {
+      ok: true,
+      today,
+      todaysClasses: enrichedSessions.filter((s) => s.session_date === today),
+      upcomingClasses: enrichedSessions.filter((s) => s.session_date >= today && s.status !== 'Completed' && s.status !== 'Cancelled'),
+      completedClasses: enrichedSessions.filter((s) => s.status === 'Completed' || s.session_date < today),
+      recordings,
+    });
+  }
+
+  // --- ATTENDANCE (Self only) ---
+  if (resource === 'attendance' && req.method === 'GET') {
+    let records = await db.findAll('attendance', { student_id: student.id }, { orderBy: 'attendance_date', ascending: false });
+    if (q.month) {
+      records = records.filter((r) => String(r.attendance_date).startsWith(q.month));
+    }
+    const present = records.filter((r) => r.status === 'Present').length;
+    const late = records.filter((r) => r.status === 'Late').length;
+    const absent = records.filter((r) => r.status === 'Absent').length;
+    const excused = records.filter((r) => r.status === 'Excused').length;
+    const pct = records.length ? Math.round(((present + late) / records.length) * 100) : 100;
+    return sendJson(res, 200, {
+      ok: true,
+      summary: { total: records.length, present, late, absent, excused, percentage: pct },
+      records,
+    });
+  }
+
+  // --- HOMEWORK & SUBMISSIONS ---
+  if (resource === 'homework') {
+    if (req.method === 'GET') {
+      const [hwList, subs] = await Promise.all([
+        batchIds.length ? db.findAll('homework', { batch_id: batchIds }, { orderBy: 'due_date', ascending: false }) : [],
+        db.findAll('homework_submissions', { student_id: student.id }),
+      ]);
+      const subMap = Object.fromEntries(subs.map((s) => [s.homework_id, s]));
+      const items = [];
+      for (const h of hwList) {
+        let attachmentUrl = null;
+        if (h.attachment_path) {
+          attachmentUrl = (await db.storageGetSignedUrl({ storagePath: h.attachment_path, userId: ctx.userId })).url;
+        }
+        items.push({
+          ...h,
+          attachmentUrl,
+          mySubmission: subMap[h.id] || null,
+        });
+      }
+      return sendJson(res, 200, { ok: true, homework: items });
+    }
+
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const parsed = homeworkSubmitSchema.safeParse(body);
+      if (!parsed.success) return sendError(res, 400, parsed.error.issues[0]?.message || 'Invalid submission.');
+      const d = parsed.data;
+      const hw = await db.findOne('homework', { id: d.homeworkId });
+      if (!hw || !batchIds.includes(hw.batch_id)) {
+        return sendError(res, 403, 'You can only submit homework for your assigned batch.', 'FORBIDDEN');
+      }
+
+      let attachmentPath = null;
+      let attachmentName = null;
+      if (d.attachmentBase64 && d.attachmentName) {
+        const buf = Buffer.from(d.attachmentBase64.replace(/^data:[^;]+;base64,/, ''), 'base64');
+        const check = validateUploadFile(d.attachmentName, buf.length, 5);
+        if (!check.ok) return sendError(res, 400, check.error);
+        const saved = await db.storageSave({ folder: `submissions/${student.id}`, filename: check.safeFilename, buffer: buf });
+        attachmentPath = saved.storagePath;
+        attachmentName = check.safeFilename;
+      }
+
+      const isLate = todayKolkata() > hw.due_date;
+      const existing = await db.findOne('homework_submissions', { homework_id: hw.id, student_id: student.id });
+      if (existing) {
+        const [updated] = await db.update('homework_submissions', { id: existing.id }, {
+          submission_text: d.submissionText || existing.submission_text,
+          attachment_path: attachmentPath || existing.attachment_path,
+          attachment_name: attachmentName || existing.attachment_name,
+          submitted_at: new Date().toISOString(),
+          status: isLate ? 'Late' : 'Submitted',
+        });
+        return sendJson(res, 200, { ok: true, submission: updated });
+      }
+
+      const created = await db.insert('homework_submissions', {
+        homework_id: hw.id,
+        student_id: student.id,
+        submission_text: d.submissionText || null,
+        attachment_path: attachmentPath,
+        attachment_name: attachmentName,
+        status: isLate ? 'Late' : 'Submitted',
+      });
+      return sendJson(res, 201, { ok: true, submission: created });
+    }
+  }
+
+  // --- TESTS, PROGRESS, MATERIALS ---
+  if (resource === 'academics' && req.method === 'GET') {
+    const [tests, myResults, progress, materials] = await Promise.all([
+      batchIds.length ? db.findAll('tests', { batch_id: batchIds }, { orderBy: 'test_date', ascending: false }) : [],
+      db.findAll('test_results', { student_id: student.id }),
+      db.findAll('student_progress', { student_id: student.id }, { orderBy: 'updated_at', ascending: false }),
+      batchIds.length ? db.findAll('study_materials', { batch_id: batchIds, is_published: true }, { orderBy: 'created_at', ascending: false }) : [],
+    ]);
+    const resMap = Object.fromEntries(myResults.map((r) => [r.test_id, r]));
+    const enrichedMaterials = [];
+    for (const m of materials) {
+      let downloadUrl = m.external_url || null;
+      if (m.file_path) {
+        downloadUrl = (await db.storageGetSignedUrl({ storagePath: m.file_path, userId: ctx.userId })).url;
+      }
+      enrichedMaterials.push({ ...m, downloadUrl });
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      tests: tests.map((t) => ({ ...t, myResult: resMap[t.id] || null })),
+      progress,
+      materials: enrichedMaterials,
+    });
+  }
+
+  // --- FEES & RECEIPTS (Self only) ---
+  if (resource === 'fees' && req.method === 'GET') {
+    const [course, invoices, payments] = await Promise.all([
+      student.course_id ? db.findOne('courses', { id: student.course_id }) : null,
+      db.findAll('invoices', { student_id: student.id }, { orderBy: 'due_date', ascending: false }),
+      db.findAll('payments', { student_id: student.id }, { orderBy: 'created_at', ascending: false }),
+    ]);
+    const totalDue = invoices.reduce((sum, i) => sum + Math.max(0, Number(i.net_amount) - Number(i.paid_amount)), 0);
+    const totalPaid = payments.filter((p) => p.status === 'verified').reduce((sum, p) => sum + Number(p.amount), 0);
+    return sendJson(res, 200, {
+      ok: true,
+      feeSummary: {
+        admissionFee: course?.admission_fee || 0,
+        monthlyFee: student.custom_monthly_fee ?? course?.monthly_fee ?? 0,
+        discount: student.fee_discount || 0,
+        scholarship: student.scholarship_amount || 0,
+        totalDue,
+        totalPaid,
+      },
+      invoices,
+      payments,
+    });
+  }
+
+  return sendError(res, 400, 'Unknown student resource.');
+});
