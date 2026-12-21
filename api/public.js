@@ -77,6 +77,110 @@ export default withHandler(async function handler(req, res) {
       return sendJson(res, 200, { ok: true, course: found });
     }
 
+    if (action === 'verify') {
+      const type = q.type === 'certificate' ? 'certificate' : 'id';
+      const code = String(q.code || '').trim().toUpperCase();
+      const token = String(q.token || '').trim();
+      if (!code && !token) {
+        return sendError(res, 400, 'Please enter an ID or Certificate code.');
+      }
+
+      if (type === 'certificate') {
+        const cert = token
+          ? await db.findOne('certificates', { qr_token: token })
+          : await db.findOne('certificates', { certificate_code: code });
+        if (!cert) return sendError(res, 404, 'Certificate not found.');
+        const [stu, crs] = await Promise.all([
+          db.findOne('students', { id: cert.student_id }),
+          cert.course_id ? db.findOne('courses', { id: cert.course_id }) : null,
+        ]);
+        const valid = cert.status === 'issued';
+        return sendJson(res, 200, {
+          ok: true,
+          verification: {
+            kind: 'certificate',
+            valid,
+            statusLabel: valid ? 'VALID & VERIFIED' : 'REVOKED',
+            code: cert.certificate_code,
+            studentName: stu?.full_name || 'Student',
+            courseName: crs?.name || 'Islamic Studies',
+            title: cert.title,
+            issuedDate: cert.issued_date,
+            completionDate: cert.completion_date || cert.issued_date,
+          },
+        });
+      }
+
+      // Digital Student ID Card verification (never exposes phone, email, DOB, guardian, address!)
+      let card = token ? await db.findOne('digital_id_cards', { qr_token: token }) : null;
+      let stu = card ? await db.findOne('students', { id: card.student_id }) : null;
+      if (!stu && code) {
+        if (code.startsWith('NQA-IDC-')) {
+          card = await db.findOne('digital_id_cards', { card_code: code });
+          if (card) stu = await db.findOne('students', { id: card.student_id });
+        } else {
+          stu = await db.findOne('students', { student_code: code });
+          if (stu) card = await db.findOne('digital_id_cards', { student_id: stu.id });
+        }
+      }
+      if (!stu) return sendError(res, 404, 'Student ID card not found.');
+      const [crs, batch] = await Promise.all([
+        stu.course_id ? db.findOne('courses', { id: stu.course_id }) : null,
+        stu.batch_id ? db.findOne('batches', { id: stu.batch_id }) : null,
+      ]);
+      const cardStatus = card?.status || stu.id_card_status || 'active';
+      const valid = stu.status === 'active' && cardStatus === 'active';
+      return sendJson(res, 200, {
+        ok: true,
+        verification: {
+          kind: 'id',
+          valid,
+          statusLabel: valid ? 'ACTIVE & VERIFIED' : cardStatus.toUpperCase(),
+          code: stu.student_code,
+          cardCode: card?.card_code || null,
+          studentName: stu.full_name,
+          courseName: crs?.name || 'Enrolled Program',
+          batchName: batch?.name || 'Assigned Batch',
+          academicYear: card?.academic_year || '2026-2027',
+        },
+      });
+    }
+
+    if (action === 'track-admission') {
+      const code = String(q.admissionCode || '').trim().toUpperCase();
+      const contact = String(q.contact || '').trim().toLowerCase();
+      if (!code || !contact) {
+        return sendError(res, 400, 'Both Admission Reference Number and Email/Phone are required.');
+      }
+      const adm = await db.findOne('admissions', { admission_code: code });
+      if (!adm) return sendError(res, 404, 'Admission application not found.');
+      const phoneDigits = String(adm.phone || '').replace(/\D/g, '').slice(-10);
+      const contactDigits = contact.replace(/\D/g, '').slice(-10);
+      const emailMatch = String(adm.email || '').toLowerCase() === contact;
+      const phoneMatch = contactDigits.length >= 10 && phoneDigits === contactDigits;
+      if (!emailMatch && !phoneMatch) {
+        return sendError(res, 403, 'Provided email or phone does not match this admission reference.', 'FORBIDDEN');
+      }
+      const [crs, stu] = await Promise.all([
+        db.findOne('courses', { id: adm.course_id }),
+        adm.approved_student_id ? db.findOne('students', { id: adm.approved_student_id }) : null,
+      ]);
+      return sendJson(res, 200, {
+        ok: true,
+        admission: {
+          admissionCode: adm.admission_code,
+          fullName: adm.full_name,
+          courseName: crs?.name || 'Course',
+          preferredMode: adm.preferred_mode,
+          status: adm.status,
+          submittedAt: adm.created_at,
+          reviewedAt: adm.reviewed_at,
+          reviewNotes: adm.status === 'Rejected' ? (adm.review_notes || 'Please contact administration.') : adm.review_notes,
+          studentCode: stu?.student_code || null,
+        },
+      });
+    }
+
     return sendJson(res, 200, {
       ok: true,
       appMode: cfg.appMode,

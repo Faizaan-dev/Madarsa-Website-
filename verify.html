@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Credential Verification | Noor e Quraan Academy</title>
+  <meta name="description" content="Official QR verification portal for Noor e Quraan Academy Digital Student ID Cards and Certificates.">
+  <link rel="icon" type="image/svg+xml" href="assets/logo/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Playfair+Display:wght@600;700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/variables.css">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/responsive.css">
+  <link rel="stylesheet" href="css/rtl.css">
+</head>
+<body data-page="verify">
+  <div id="site-header-mount"></div>
+
+  <main id="main-content">
+    <section class="page-banner">
+      <div class="container page-banner__inner">
+        <div class="breadcrumb"><a href="index.html" data-i18n="nav.home">Home</a> <span>/</span> <span>Verify Credential</span></div>
+        <h1>Official Academy Verification</h1>
+        <p>Verify the authenticity of Noor e Quraan Academy Digital Student ID Cards and Course Completion Certificates.</p>
+      </div>
+    </section>
+
+    <section class="section section--ivory pattern-overlay">
+      <div class="container" style="max-width:760px;">
+        <form id="verify-lookup-form" class="card card--arch" style="margin-bottom:1.5rem;">
+          <h2 style="margin-top:0;">Verify ID Card or Certificate</h2>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="ver-type" class="form-label">Credential Type</label>
+              <select id="ver-type" name="type" class="form-control">
+                <option value="id">Digital Student ID Card</option>
+                <option value="certificate">Completion Certificate</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="ver-code" class="form-label">ID / Certificate Code<span class="required-mark">*</span></label>
+              <input id="ver-code" name="code" class="form-control" placeholder="e.g., NQA-STU-0001 or NQA-CERT-0001" required>
+            </div>
+          </div>
+          <div style="margin-top:1rem;">
+            <button type="submit" class="btn btn--primary">Verify Now</button>
+          </div>
+        </form>
+
+        <div id="verify-result-mount"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="site-footer-mount"></div>
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/language.js"></script>
+  <script src="js/navigation.js"></script>
+  <script src="js/main.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', async () => {
+      const form = document.getElementById('verify-lookup-form');
+      const mount = document.getElementById('verify-result-mount');
+      const params = new URLSearchParams(location.search);
+      const qType = params.get('type') || 'id';
+      const qCode = params.get('code') || '';
+      const qToken = params.get('token') || '';
+
+      if (qType) document.getElementById('ver-type').value = qType;
+      if (qCode) document.getElementById('ver-code').value = qCode;
+
+      async function runVerify({ type, code, token }) {
+        mount.innerHTML = '<div class="notice-banner">Verifying credential...</div>';
+        try {
+          const qs = new URLSearchParams({ action: 'verify', type });
+          if (code) qs.set('code', code);
+          if (token) qs.set('token', token);
+          const res = await NQA_API.request('/api/public?' + qs.toString());
+          const v = res.verification;
+          const isValid = v.valid === true;
+          mount.innerHTML = `<article class="card card--arch" style="border-top:4px solid ${isValid ? '#067647' : '#b42318'};">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:1rem;">
+              <h2 style="margin:0;">${v.kind === 'certificate' ? 'Certificate Verification' : 'Student ID Card Verification'}</h2>
+              <span class="badge ${isValid ? 'badge--emerald' : 'badge--gold'}" style="${isValid ? '' : 'background:#fef3f2;color:#b42318;'}">${v.statusLabel}</span>
+            </div>
+            <table class="data-table">
+              <tbody>
+                <tr><th>Academy</th><td>Noor e Quraan Academy (Rampur, UP)</td></tr>
+                <tr><th>Student Name</th><td><strong>${v.studentName}</strong></td></tr>
+                <tr><th>Identifier</th><td><strong>${v.code}</strong></td></tr>
+                ${v.courseName ? `<tr><th>Course</th><td>${v.courseName}</td></tr>` : ''}
+                ${v.batchName ? `<tr><th>Batch</th><td>${v.batchName}</td></tr>` : ''}
+                ${v.academicYear ? `<tr><th>Academic Year</th><td>${v.academicYear}</td></tr>` : ''}
+                ${v.title ? `<tr><th>Certificate Title</th><td>${v.title}</td></tr>` : ''}
+                ${v.issuedDate ? `<tr><th>Issued Date</th><td>${v.issuedDate}</td></tr>` : ''}
+                ${v.completionDate ? `<tr><th>Completion Date</th><td>${v.completionDate}</td></tr>` : ''}
+              </tbody>
+            </table>
+            <p style="font-size:0.78rem;color:var(--color-slate);margin:0.85rem 0 0;">For student privacy, personal contact details and family records are never displayed publicly.</p>
+          </article>`;
+        } catch (err) {
+          mount.innerHTML = `<div class="notice-banner" style="border-color:#b42318;"><strong>Verification Failed:</strong> ${err.message}</div>`;
+        }
+      }
+
+      if (qCode || qToken) {
+        await runVerify({ type: qType, code: qCode, token: qToken });
+      }
+
+      form?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const type = document.getElementById('ver-type').value;
+        const code = document.getElementById('ver-code').value.trim();
+        if (!code) return;
+        await runVerify({ type, code });
+      });
+    });
+  </script>
+</body>
+</html>

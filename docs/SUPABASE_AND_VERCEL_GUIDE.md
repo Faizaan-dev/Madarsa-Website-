@@ -40,6 +40,7 @@ Configure these in `.env` locally (never commit `.env`) and in **Vercel → Proj
    5. `supabase/migrations/005_update_academy_contact_email.sql`
    6. `supabase/migrations/006_contact_upgrades.sql`
    7. `supabase/migrations/007_advanced_auth_and_lms.sql`
+   8. `supabase/migrations/008_advanced_lms_modules.sql`
 3. Open **Storage → Create Bucket**:
    - Name: `nqa-protected-files`
    - Public bucket: **OFF (Private)** — all homework, submissions, and study materials are accessed via short-lived signed URLs.
@@ -63,7 +64,7 @@ Configure these in `.env` locally (never commit `.env`) and in **Vercel → Proj
 
 ## 4. GitHub & Vercel Deployment
 
-1. Push the `lms-upgrade` branch to GitHub (merge to `main` only after reviewing demo preview).
+1. Push the `advanced-lms-upgrade` branch to GitHub (merge to `main` only after reviewing demo preview).
 2. In Vercel, import the GitHub repository:
    - Build Command: `npm run build`
    - Output Directory: `dist`

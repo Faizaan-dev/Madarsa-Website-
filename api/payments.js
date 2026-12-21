@@ -110,15 +110,31 @@ export default withHandler(async function handler(req, res) {
       db.findOne('invoices', { id: payment.invoice_id }),
       db.findOne('website_settings', { key: 'public_academy_info' }),
     ]);
-    const course = invoice?.course_id ? await db.findOne('courses', { id: invoice.course_id }) : null;
+    const [course, batch] = await Promise.all([
+      invoice?.course_id ? db.findOne('courses', { id: invoice.course_id }) : null,
+      invoice?.batch_id ? db.findOne('batches', { id: invoice.batch_id }) : null,
+    ]);
     const academyInfo = infoSetting?.value_json || {};
+    const totalFeeAmount = Number(invoice?.net_amount || payment.amount);
+    const totalPaidOnInvoice = Number(invoice?.paid_amount || payment.amount);
+    const remainingBalance = Math.max(0, totalFeeAmount - totalPaidOnInvoice);
+    const transactionId =
+      payment.gateway_payment_id ||
+      payment.metadata_json?.reference ||
+      payment.gateway_order_id ||
+      payment.receipt_code;
+
     return sendJson(res, 200, {
       ok: true,
       receipt: {
         receiptCode: payment.receipt_code,
         amount: payment.amount,
+        totalFeeAmount,
+        totalPaidOnInvoice,
+        remainingBalance,
         currency: payment.currency,
         paymentMethod: payment.payment_method,
+        transactionId,
         status: payment.status,
         verifiedAt: payment.verified_at || payment.created_at,
         studentName: student?.full_name || 'Student',
@@ -127,6 +143,7 @@ export default withHandler(async function handler(req, res) {
         feeType: invoice?.fee_type || '',
         billingMonth: invoice?.billing_month || '',
         courseName: course?.name || '',
+        batchName: batch?.name || '',
         academyName: academyInfo.academyName || 'Noor e Quraan Academy',
         academyAddress: academyInfo.address || 'Bismillah Colony, Near Metro Hospital, Rampur, Uttar Pradesh, India.',
         academyPhone: academyInfo.phoneNumber || '+91 8279-409447',
@@ -221,6 +238,16 @@ export default withHandler(async function handler(req, res) {
       verified_at: new Date().toISOString(),
     });
     const updatedInvoice = await applyVerifiedPaymentToInvoice(db, verifiedPay);
+    const stu = await db.findOne('students', { id: verifiedPay.student_id });
+    if (stu?.user_id) {
+      await db.insert('notifications', {
+        user_id: stu.user_id,
+        title: `Payment Verified (${verifiedPay.receipt_code})`,
+        message: `₹${verifiedPay.amount} payment verified. Your PDF receipt is ready to download.`,
+        category: 'Fee Reminder',
+        is_read: false,
+      });
+    }
 
     await writeAuditLog({
       actorUserId: ctx.userId,

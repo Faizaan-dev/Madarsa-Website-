@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { getDbAdapter } from '../lib/db/index.mjs';
 import { sendAcademyEmail } from '../lib/email.mjs';
 import {
@@ -9,8 +10,25 @@ import {
   withHandler,
   writeAuditLog,
 } from '../lib/http.mjs';
-import { generateSecureTempPassword } from '../lib/security.mjs';
+import { generateSecureTempPassword, validateUploadFile } from '../lib/security.mjs';
 import { studentCreateSchema, teacherCreateSchema } from '../lib/validation/schemas.mjs';
+
+async function ensureDigitalIdCard(db, { studentId, courseId, batchId, issuedBy }) {
+  const existing = await db.findOne('digital_id_cards', { student_id: studentId });
+  if (existing) return existing;
+  const cardCode = await db.nextCode('NQA-IDC');
+  const qrToken = crypto.randomBytes(12).toString('hex');
+  return db.insert('digital_id_cards', {
+    card_code: cardCode,
+    student_id: studentId,
+    course_id: courseId || null,
+    batch_id: batchId || null,
+    academic_year: '2026-2027',
+    qr_token: qrToken,
+    status: 'active',
+    issued_by: issuedBy || null,
+  });
+}
 
 function makeInitials(name) {
   return String(name || 'NQ')
@@ -32,18 +50,20 @@ export default withHandler(async function handler(req, res) {
   // --- STUDENTS ---
   if (resource === 'students') {
     if (req.method === 'GET') {
-      const [students, courses, batches, profiles, invoices, attendance] = await Promise.all([
+      const [students, courses, batches, profiles, invoices, attendance, idCards] = await Promise.all([
         db.findAll('students', {}, { orderBy: 'created_at', ascending: false }),
         db.findAll('courses'),
         db.findAll('batches'),
         db.findAll('profiles'),
         db.findAll('invoices'),
         db.findAll('attendance'),
+        db.findAll('digital_id_cards'),
       ]);
 
       const courseMap = Object.fromEntries(courses.map((c) => [c.id, c]));
       const batchMap = Object.fromEntries(batches.map((b) => [b.id, b]));
       const profileMap = Object.fromEntries(profiles.map((p) => [p.id, p]));
+      const cardMap = Object.fromEntries(idCards.map((c) => [c.student_id, c]));
 
       let list = students.map((s) => {
         const sInvs = invoices.filter((i) => i.student_id === s.id);
@@ -60,6 +80,7 @@ export default withHandler(async function handler(req, res) {
           accountActive: profileMap[s.user_id]?.is_active ?? false,
           totalDue,
           attendancePercentage: attPct,
+          idCard: cardMap[s.id] || null,
         };
       });
 
@@ -155,6 +176,13 @@ export default withHandler(async function handler(req, res) {
         });
       }
 
+      const idCard = await ensureDigitalIdCard(db, {
+        studentId: student.id,
+        courseId: d.courseId,
+        batchId: d.batchId,
+        issuedBy: ctx.userId,
+      });
+
       await writeAuditLog({
         actorUserId: ctx.userId,
         actorRole: ctx.role,
@@ -222,17 +250,37 @@ export default withHandler(async function handler(req, res) {
       }
 
       if (action === 'update-id-card') {
-        const cardStatus = ['active', 'suspended', 'pending'].includes(body.idCardStatus) ? body.idCardStatus : 'active';
-        const [updated] = await db.update('students', { id }, { id_card_status: cardStatus });
+        const cardStatus = ['active', 'revoked', 'pending'].includes(body.idCardStatus) ? body.idCardStatus : 'active';
+        const card = await ensureDigitalIdCard(db, {
+          studentId: id,
+          courseId: student.course_id,
+          batchId: student.batch_id,
+          issuedBy: ctx.userId,
+        });
+        await db.update('digital_id_cards', { id: card.id }, {
+          status: cardStatus,
+          academic_year: body.academicYear || card.academic_year,
+          revoked_at: cardStatus === 'revoked' ? new Date().toISOString() : null,
+        });
+        const [updated] = await db.update('students', { id }, { id_card_status: cardStatus === 'revoked' ? 'suspended' : cardStatus });
         await writeAuditLog({
           actorUserId: ctx.userId,
           actorRole: ctx.role,
           action: 'student_id_card_updated',
-          entityType: 'students',
-          entityId: id,
+          entityType: 'digital_id_cards',
+          entityId: card.id,
           details: { idCardStatus: cardStatus },
           req,
         });
+        return sendJson(res, 200, { ok: true, student: updated, cardStatus });
+      }
+
+      if (action === 'upload-photo' && body.photoBase64 && body.photoName) {
+        const buf = Buffer.from(body.photoBase64.replace(/^data:[^;]+;base64,/, ''), 'base64');
+        const check = validateUploadFile(body.photoName, buf.length, 3);
+        if (!check.ok) return sendError(res, 400, check.error);
+        const saved = await db.storageSave({ folder: `photos/students/${id}`, filename: check.safeFilename, buffer: buf });
+        const [updated] = await db.update('students', { id }, { profile_photo_path: saved.storagePath });
         return sendJson(res, 200, { ok: true, student: updated });
       }
 
@@ -387,6 +435,8 @@ export default withHandler(async function handler(req, res) {
         whatsapp: d.whatsapp || d.phone || null,
         email: d.email.toLowerCase(),
         qualification: d.qualification || null,
+        experience_years: Number(body.experienceYears || 0),
+        subjects: body.subjects || null,
         bio: d.bio || null,
         is_head: d.isHead,
         is_public: d.isPublic,
@@ -504,6 +554,8 @@ export default withHandler(async function handler(req, res) {
         ['phone', 'phone'],
         ['whatsapp', 'whatsapp'],
         ['qualification', 'qualification'],
+        ['experienceYears', 'experience_years'],
+        ['subjects', 'subjects'],
         ['bio', 'bio'],
         ['isPublic', 'is_public'],
         ['status', 'status'],
@@ -556,6 +608,21 @@ export default withHandler(async function handler(req, res) {
           reviewerId: ctx.userId,
           reviewNotes: reviewNotes || null,
           tempPassword,
+        });
+
+        await ensureDigitalIdCard(db, {
+          studentId: result.studentId,
+          courseId: adm.course_id,
+          batchId: batchId || null,
+          issuedBy: ctx.userId,
+        });
+
+        await db.insert('notifications', {
+          user_id: result.userId,
+          title: `Admission Approved (${result.studentCode})`,
+          message: `Welcome to Noor e Quraan Academy! Your Student ID is ${result.studentCode} and your Digital ID Card is ready.`,
+          category: 'Admission',
+          is_read: false,
         });
 
         await sendAcademyEmail({

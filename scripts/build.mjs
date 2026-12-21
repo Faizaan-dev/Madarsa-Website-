@@ -16,6 +16,7 @@ const STATIC_FILES = [
   'donation.html',
   'admission.html',
   'contact.html',
+  'verify.html',
   'privacy.html',
   'terms.html',
   'robots.txt',

@@ -33,13 +33,22 @@ async function loadTab(tab) {
   try {
     switch (tab) {
       case 'overview': return await renderOverview(mount);
+      case 'profile':
+        mount.innerHTML = await renderTeacherProfilePanel();
+        bindTeacherProfileForm();
+        return;
+      case 'batches': return await renderBatchesTab(mount);
       case 'students': return renderStudents(mount);
-      case 'sessions': return await renderSessions(mount);
       case 'attendance': return await renderAttendance(mount);
-      case 'homework': return await renderHomework(mount);
-      case 'tests': return await renderTests(mount);
       case 'progress': return await renderProgress(mount);
+      case 'timetable': return await renderTimetableTab(mount);
+      case 'sessions': return await renderSessions(mount);
+      case 'homework': return await renderHomework(mount, 'homework');
+      case 'submissions': return await renderHomework(mount, 'submissions');
+      case 'tests': return await renderTests(mount, 'tests');
+      case 'marks': return await renderTests(mount, 'marks');
       case 'materials': return await renderMaterials(mount);
+      case 'feedback': return await renderFeedbackTab(mount);
       case 'announcements': return await renderAnnouncements(mount);
       case 'account':
         mount.innerHTML = await renderTeacherAccountPanel();
@@ -53,21 +62,80 @@ async function loadTab(tab) {
   }
 }
 
-async function renderTeacherAccountPanel() {
+async function renderTeacherProfilePanel() {
   const prof = await NQA_API.request('/api/teacher?resource=profile');
   const t = prof.teacher || {};
   return `<section class="dashboard-panel">
-    <div class="dashboard-panel__header"><h2>Teacher Profile</h2></div>
+    <div class="dashboard-panel__header"><h2>My Teacher Profile (${esc(t.teacher_code)})</h2></div>
     <form id="tch-profile-form" class="form-grid">
       <div class="form-group"><label class="form-label">Teacher ID</label><input class="form-control" value="${esc(t.teacher_code)}" disabled></div>
       <div class="form-group"><label class="form-label">Full Name</label><input class="form-control" value="${esc(t.full_name)}" disabled></div>
       <div class="form-group"><label class="form-label">Phone</label><input name="phone" class="form-control" value="${esc(t.phone || '')}"></div>
       <div class="form-group"><label class="form-label">WhatsApp</label><input name="whatsapp" class="form-control" value="${esc(t.whatsapp || '')}"></div>
-      <div class="form-group form-group--full"><label class="form-label">Qualification</label><input name="qualification" class="form-control" value="${esc(t.qualification || '')}"></div>
-      <div class="form-group form-group--full"><label class="form-label">Bio</label><textarea name="bio" rows="2" class="form-control">${esc(t.bio || '')}</textarea></div>
+      <div class="form-group"><label class="form-label">Qualification</label><input name="qualification" class="form-control" value="${esc(t.qualification || '')}"></div>
+      <div class="form-group"><label class="form-label">Experience (Years)</label><input name="experienceYears" type="number" min="0" class="form-control" value="${t.experience_years || 0}"></div>
+      <div class="form-group form-group--full"><label class="form-label">Subjects Taught</label><input name="subjects" class="form-control" value="${esc(t.subjects || '')}" placeholder="e.g., Noorani Qaida, Tajweed, Nazra Quran"></div>
+      <div class="form-group form-group--full"><label class="form-label">Professional Biography</label><textarea name="bio" rows="3" class="form-control">${esc(t.bio || '')}</textarea></div>
       <div class="form-group form-group--full"><button type="submit" class="btn btn--primary">Update Profile</button></div>
     </form>
-  </section>` + NQA_DASHBOARD.renderAccountSettingsPanel(currentUser);
+  </section>`;
+}
+
+async function renderTeacherAccountPanel() {
+  return (await renderTeacherProfilePanel()) + NQA_DASHBOARD.renderAccountSettingsPanel(currentUser);
+}
+
+async function renderBatchesTab(mount) {
+  await loadOverviewLookups();
+  mount.innerHTML = `<section class="dashboard-panel">
+    <div class="dashboard-panel__header"><h2>My Assigned Batches (${teacherBatches.length})</h2></div>
+    <div class="dashboard-table"><table class="data-table">
+      <thead><tr><th>Batch Code</th><th>Batch Name</th><th>Course</th><th>Schedule (IST)</th><th>Students</th><th>Online Link</th></tr></thead>
+      <tbody>${teacherBatches.map((b) => `<tr>
+        <td><strong>${esc(b.batch_code)}</strong></td>
+        <td>${esc(b.name)}</td>
+        <td>${esc(b.courseName)}</td>
+        <td>${esc(b.class_days)} • ${esc(b.start_time)}–${esc(b.end_time)}</td>
+        <td>${b.enrolledCount}/${b.max_capacity}</td>
+        <td>${b.meet_link ? `<a href="${esc(b.meet_link)}" target="_blank" rel="noopener noreferrer" class="btn btn--sm btn--primary">Open Meet</a>` : '—'}</td>
+      </tr>`).join('') || '<tr><td colspan="6">No batches assigned yet.</td></tr>'}</tbody>
+    </table></div>
+  </section>`;
+}
+
+async function renderTimetableTab(mount) {
+  const tt = await NQA_API.request('/api/teacher?resource=timetable');
+  const todayDay = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'Asia/Kolkata' }).format(new Date());
+  mount.innerHTML = `<section class="dashboard-panel">
+    <div class="dashboard-panel__header"><h2>Weekly Class Timetable (Today: ${esc(todayDay)})</h2></div>
+    <div class="dashboard-table"><table class="data-table">
+      <thead><tr><th>Day</th><th>Batch</th><th>Subject / Class</th><th>Time (IST)</th><th>Platform &amp; Link</th></tr></thead>
+      <tbody>${(tt.timetable || []).map((s) => `<tr style="${s.day_of_week === todayDay ? 'background:var(--color-ivory-warm);' : ''}">
+        <td><strong>${esc(s.day_of_week)}</strong> ${s.day_of_week === todayDay ? '<span class="badge badge--gold">Today</span>' : ''}</td>
+        <td>${esc(s.batchName)}</td>
+        <td>${esc(s.subject || s.title)}</td>
+        <td>${esc(s.start_time)}–${esc(s.end_time)}</td>
+        <td>${s.meet_link ? `<a href="${esc(s.meet_link)}" target="_blank" rel="noopener noreferrer" class="btn btn--sm btn--outline">${esc(s.platform || 'Google Meet')}</a>` : '—'}</td>
+      </tr>`).join('') || '<tr><td colspan="5">No weekly timetable slots assigned.</td></tr>'}</tbody>
+    </table></div>
+  </section>`;
+}
+
+async function renderFeedbackTab(mount) {
+  const res = await NQA_API.request('/api/teacher?resource=feedback');
+  const list = res.feedback || [];
+  mount.innerHTML = `<section class="dashboard-panel">
+    <div class="dashboard-panel__header"><h2>Student Feedback for My Classes (${list.length})</h2></div>
+    <div class="dashboard-table"><table class="data-table">
+      <thead><tr><th>Student</th><th>Category &amp; Subject</th><th>Rating</th><th>Feedback</th></tr></thead>
+      <tbody>${list.map((f) => `<tr>
+        <td><strong>${esc(f.studentName)}</strong></td>
+        <td><span class="badge badge--gold">${esc(f.category)}</span><br>${esc(f.subject)}</td>
+        <td>${f.rating ? '★'.repeat(Number(f.rating)) : '—'}</td>
+        <td>${esc(f.message)}</td>
+      </tr>`).join('') || '<tr><td colspan="4">No feedback submitted for your classes yet.</td></tr>'}</tbody>
+    </table></div>
+  </section>`;
 }
 
 function bindTeacherProfileForm() {
@@ -307,9 +375,9 @@ async function renderAttendance(mount) {
   });
 }
 
-async function renderHomework(mount) {
+async function renderHomework(mount, focusMode = 'homework') {
   const res = await NQA_API.request('/api/teacher?resource=homework');
-  mount.innerHTML = `
+  const hwSection = `
     <section class="dashboard-panel">
       <div class="dashboard-panel__header">
         <h2>Homework Assignments (${res.homework.length})</h2>
@@ -326,7 +394,8 @@ async function renderHomework(mount) {
           </td>
         </tr>`).join('') || '<tr><td colspan="5">No homework assigned.</td></tr>'}</tbody>
       </table></div>
-    </section>
+    </section>`;
+  const subSection = `
     <section class="dashboard-panel">
       <div class="dashboard-panel__header"><h3>Student Submissions (${res.submissions.length})</h3></div>
       <div class="dashboard-table"><table class="data-table">
@@ -340,6 +409,7 @@ async function renderHomework(mount) {
         </tr>`).join('') || '<tr><td colspan="5">No submissions yet.</td></tr>'}</tbody>
       </table></div>
     </section>`;
+  mount.innerHTML = focusMode === 'submissions' ? subSection + hwSection : hwSection + subSection;
 
   document.getElementById('btn-tch-add-hw')?.addEventListener('click', () => {
     openModal('Assign Homework', `<form id="tch-hw-form" class="grid" style="gap:0.85rem;">
@@ -432,8 +502,25 @@ async function renderHomework(mount) {
   }));
 }
 
-async function renderTests(mount) {
+async function renderTests(mount, focusMode = 'tests') {
   const res = await NQA_API.request('/api/teacher?resource=tests');
+  if (focusMode === 'marks') {
+    mount.innerHTML = `<section class="dashboard-panel">
+      <div class="dashboard-panel__header">
+        <h2>Student Examination Marks &amp; Results (${(res.results || []).length})</h2>
+        <a href="/api/teacher?resource=tests&format=csv" class="btn btn--sm btn--outline">Download Academic CSV</a>
+      </div>
+      <div class="dashboard-table"><table class="data-table">
+        <thead><tr><th>Student</th><th>Obtained Marks</th><th>Remarks</th></tr></thead>
+        <tbody>${(res.results || []).map((r) => `<tr>
+          <td><strong>${esc(r.studentName)}</strong> (${esc(r.studentCode)})</td>
+          <td><strong>${r.obtained_marks}</strong></td>
+          <td>${esc(r.remarks || '—')}</td>
+        </tr>`).join('') || '<tr><td colspan="3">No marks entered yet.</td></tr>'}</tbody>
+      </table></div>
+    </section>`;
+    return;
+  }
   mount.innerHTML = `<section class="dashboard-panel">
     <div class="dashboard-panel__header">
       <h2>Tests &amp; Marks (${res.tests.length})</h2>
@@ -488,11 +575,17 @@ async function renderTests(mount) {
     const testId = btn.dataset.addQn;
     openModal('Add Examination Question', `<form id="tch-qn-form" class="grid" style="gap:0.85rem;">
       <div class="form-group"><label class="form-label">Question Type</label>
-        <select name="questionType" class="form-control"><option value="mcq">MCQ</option><option value="written">Written</option></select>
+        <select name="questionType" class="form-control">
+          <option value="mcq">Multiple Choice (MCQ)</option>
+          <option value="true_false">True or False</option>
+          <option value="short_answer">Short Answer</option>
+          <option value="long_written">Long Written Answer</option>
+          <option value="file_submission">File-Based Submission</option>
+        </select>
       </div>
       <div class="form-group"><label class="form-label">Question Text*</label><textarea name="questionText" rows="2" class="form-control" required></textarea></div>
       <div class="form-group"><label class="form-label">MCQ Options (comma-separated, for MCQ)</label><input name="optionsText" class="form-control" placeholder="Option A, Option B, Option C, Option D"></div>
-      <div class="form-group"><label class="form-label">Correct Option (exact match, for MCQ)</label><input name="correctOption" class="form-control"></div>
+      <div class="form-group"><label class="form-label">Correct Option (exact match for MCQ or True/False)</label><input name="correctOption" class="form-control" placeholder="e.g., True or Option A"></div>
       <div class="form-group"><label class="form-label">Marks</label><input name="marks" type="number" min="1" value="5" class="form-control"></div>
       <button type="submit" class="btn btn--primary">Add Question</button>
     </form>`);

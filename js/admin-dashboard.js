@@ -665,43 +665,59 @@ async function renderSessions(mount) {
       </div>
       <div class="dashboard-table">
         <table class="data-table">
-          <thead><tr><th>Day</th><th>Batch</th><th>Class</th><th>Time (IST)</th><th>Action</th></tr></thead>
+          <thead><tr><th>Day</th><th>Batch</th><th>Subject / Class</th><th>Time (IST)</th><th>Platform</th><th>Actions</th></tr></thead>
           <tbody>
             ${timetable.map((t) => `<tr>
               <td><strong>${esc(t.day_of_week)}</strong></td>
               <td>${esc(t.batchName)}</td>
-              <td>${esc(t.title)}</td>
+              <td>${esc(t.subject || t.title)}</td>
               <td>${esc(t.start_time)}–${esc(t.end_time)}</td>
-              <td><button type="button" class="btn btn--sm btn--outline" data-del-tt="${t.id}">Remove</button></td>
-            </tr>`).join('') || '<tr><td colspan="5">No weekly timetable slots configured yet.</td></tr>'}
+              <td>${esc(t.platform || 'Google Meet')}</td>
+              <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+                <button type="button" class="btn btn--sm btn--outline" data-edit-tt="${t.id}">Edit</button>
+                <button type="button" class="btn btn--sm btn--outline" data-del-tt="${t.id}">Remove</button>
+              </td>
+            </tr>`).join('') || '<tr><td colspan="6">No weekly timetable slots configured yet.</td></tr>'}
           </tbody>
         </table>
       </div>
     </section>`;
 
-  document.getElementById('btn-add-timetable')?.addEventListener('click', () => {
-    openModal('Add Weekly Timetable Slot', `<form id="modal-add-tt" class="form-grid">
+  const openTimetableModal = (existing = null) => {
+    openModal(existing ? 'Edit Weekly Timetable Slot' : 'Add Weekly Timetable Slot', `<form id="modal-add-tt" class="form-grid">
       <div class="form-group"><label class="form-label">Batch*</label>
-        <select name="batchId" class="form-control" required>${cache.batches.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select>
+        <select name="batchId" class="form-control" required>${cache.batches.map((b) => `<option value="${b.id}" ${existing?.batch_id === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>
       </div>
       <div class="form-group"><label class="form-label">Day of Week*</label>
-        <select name="dayOfWeek" class="form-control">${['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map((d) => `<option>${d}</option>`).join('')}</select>
+        <select name="dayOfWeek" class="form-control">${['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map((d) => `<option ${existing?.day_of_week === d ? 'selected' : ''}>${d}</option>`).join('')}</select>
       </div>
-      <div class="form-group"><label class="form-label">Start Time*</label><input name="startTime" class="form-control" value="16:00" required></div>
-      <div class="form-group"><label class="form-label">End Time*</label><input name="endTime" class="form-control" value="16:45" required></div>
-      <div class="form-group form-group--full"><label class="form-label">Class Title</label><input name="title" class="form-control" placeholder="e.g., Tajweed & Recitation"></div>
+      <div class="form-group"><label class="form-label">Start Time*</label><input name="startTime" class="form-control" value="${esc(existing?.start_time || '16:00')}" required></div>
+      <div class="form-group"><label class="form-label">End Time*</label><input name="endTime" class="form-control" value="${esc(existing?.end_time || '16:45')}" required></div>
+      <div class="form-group"><label class="form-label">Subject</label><input name="subject" class="form-control" value="${esc(existing?.subject || '')}" placeholder="e.g., Tajweed Rules"></div>
+      <div class="form-group"><label class="form-label">Platform</label>
+        <select name="platform" class="form-control"><option ${existing?.platform === 'Google Meet' ? 'selected' : ''}>Google Meet</option><option ${existing?.platform === 'Zoom' ? 'selected' : ''}>Zoom</option></select>
+      </div>
+      <div class="form-group form-group--full"><label class="form-label">Class Title</label><input name="title" class="form-control" value="${esc(existing?.title || '')}" placeholder="e.g., Tajweed & Recitation"></div>
+      <div class="form-group form-group--full"><label class="form-label">Online Meeting Link</label><input name="meetLink" type="url" class="form-control" value="${esc(existing?.meet_link || '')}" placeholder="https://meet.google.com/... or https://zoom.us/..."></div>
       <div class="form-group form-group--full"><button type="submit" class="btn btn--primary">Save Slot</button></div>
     </form>`);
     document.getElementById('modal-add-tt').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const raw = Object.fromEntries(new FormData(e.target).entries());
+      if (existing) raw.id = existing.id;
       try {
-        await NQA_API.request('/api/admin-academics?resource=timetable', { method: 'POST', body: Object.fromEntries(new FormData(e.target).entries()) });
+        await NQA_API.request('/api/admin-academics?resource=timetable', { method: existing ? 'PATCH' : 'POST', body: raw });
         closeModal();
-        toast('Timetable slot added.');
+        toast(existing ? 'Timetable slot updated.' : 'Timetable slot added.');
         await renderSessions(mount);
       } catch (err) { toast(err.message, 'error'); }
     });
-  });
+  };
+
+  document.getElementById('btn-add-timetable')?.addEventListener('click', () => openTimetableModal(null));
+  mount.querySelectorAll('[data-edit-tt]').forEach((btn) => btn.addEventListener('click', () => {
+    openTimetableModal(timetable.find((t) => t.id === btn.dataset.editTt));
+  }));
 
   mount.querySelectorAll('[data-del-tt]').forEach((btn) => btn.addEventListener('click', async () => {
     try {
@@ -1171,14 +1187,23 @@ async function renderCertificates(mount) {
     <section class="dashboard-panel">
       <div class="dashboard-panel__header"><h3>Student Digital ID Cards</h3></div>
       <div class="dashboard-table"><table class="data-table">
-        <thead><tr><th>Student ID</th><th>Name</th><th>Course</th><th>ID Card Status</th><th>Action</th></tr></thead>
-        <tbody>${cache.students.slice(0, 30).map((s) => `<tr>
-          <td><strong>${esc(s.student_code)}</strong></td><td>${esc(s.full_name)}</td><td>${esc(s.courseName)}</td>
-          <td>${statusBadge(s.id_card_status || 'active')}</td>
-          <td><select class="form-control" style="min-height:36px;padding:0.25rem;" data-idcard-status="${s.id}">
-            ${['active', 'pending', 'suspended'].map((st) => `<option ${(s.id_card_status || 'active') === st ? 'selected' : ''}>${st}</option>`).join('')}
-          </select></td>
-        </tr>`).join('')}</tbody>
+        <thead><tr><th>Student ID</th><th>Card Code</th><th>Name</th><th>Course</th><th>Status</th><th>Update &amp; Verify</th></tr></thead>
+        <tbody>${cache.students.slice(0, 50).map((s) => {
+          const cardSt = s.idCard?.status || s.id_card_status || 'active';
+          return `<tr>
+            <td><strong>${esc(s.student_code)}</strong></td>
+            <td>${esc(s.idCard?.card_code || 'Auto')}</td>
+            <td>${esc(s.full_name)}</td>
+            <td>${esc(s.courseName)}</td>
+            <td>${statusBadge(cardSt)}</td>
+            <td style="display:flex;gap:0.35rem;align-items:center;flex-wrap:wrap;">
+              <select class="form-control" style="min-height:36px;padding:0.25rem;width:auto;" data-idcard-status="${s.id}">
+                ${['active', 'pending', 'revoked'].map((st) => `<option ${cardSt === st ? 'selected' : ''}>${st}</option>`).join('')}
+              </select>
+              <a href="../../verify.html?type=id&code=${encodeURIComponent(s.student_code)}" target="_blank" class="btn btn--sm btn--outline">Verify QR</a>
+            </td>
+          </tr>`;
+        }).join('')}</tbody>
       </table></div>
     </section>`;
 
@@ -1223,8 +1248,15 @@ async function renderCertificates(mount) {
 async function renderFeedbackAdmin(mount) {
   const res = await NQA_API.request('/api/admin-academics?resource=feedback');
   const list = res.feedback || [];
-  mount.innerHTML = `<section class="dashboard-panel">
-    <div class="dashboard-panel__header"><h2>Student Feedback (${list.length})</h2></div>
+  const an = res.analytics || { total: list.length, averageRating: 0 };
+  mount.innerHTML = `
+    <div class="dashboard-grid">
+      <article class="metric-card"><span>Total Feedback</span><strong>${an.total}</strong></article>
+      <article class="metric-card"><span>Average Rating</span><strong>${an.averageRating || '—'} ★</strong></article>
+      <article class="metric-card"><span>Pending Review</span><strong>${list.filter((f) => f.status === 'New').length}</strong></article>
+    </div>
+    <section class="dashboard-panel">
+      <div class="dashboard-panel__header"><h2>Student Feedback (${list.length})</h2></div>
     <div class="dashboard-table"><table class="data-table">
       <thead><tr><th>Student</th><th>Subject &amp; Message</th><th>Rating</th><th>Status</th><th>Respond</th></tr></thead>
       <tbody>${list.map((f) => `<tr>

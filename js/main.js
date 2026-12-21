@@ -325,6 +325,33 @@ function initAdmission() {
   });
 
   show();
+
+  const trackForm = document.getElementById('track-admission-form');
+  const trackMount = document.getElementById('track-admission-result');
+  trackForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const code = document.getElementById('track-adm-code')?.value.trim();
+    const contact = document.getElementById('track-adm-contact')?.value.trim();
+    if (!code || !contact) return;
+    trackMount.innerHTML = '<div class="notice-banner">Checking application status...</div>';
+    try {
+      const res = await NQA_API.request(`/api/public?action=track-admission&admissionCode=${encodeURIComponent(code)}&contact=${encodeURIComponent(contact)}`);
+      const a = res.admission;
+      const steps = ['Pending', 'Under Review', a.status === 'Rejected' ? 'Rejected' : 'Approved'];
+      const curIdx = a.status === 'Pending' ? 0 : a.status === 'Under Review' ? 1 : 2;
+      trackMount.innerHTML = `<div class="notice-banner notice-banner--info">
+        <strong>${escapeSafe(a.admissionCode)} — ${escapeSafe(a.fullName)}</strong> (${escapeSafe(a.courseName)})<br>
+        Status: <strong>${escapeSafe(a.status)}</strong> ${a.studentCode ? `• Student ID: <strong>${escapeSafe(a.studentCode)}</strong>` : ''}<br>
+        <small>Submitted: ${escapeSafe(new Date(a.submittedAt).toLocaleDateString('en-IN'))}${a.reviewedAt ? ` • Reviewed: ${escapeSafe(new Date(a.reviewedAt).toLocaleDateString('en-IN'))}` : ''}</small>
+        ${a.reviewNotes ? `<div style="margin-top:0.35rem;"><strong>Note:</strong> ${escapeSafe(a.reviewNotes)}</div>` : ''}
+        <div class="stepper" style="margin-top:0.75rem;margin-bottom:0;grid-template-columns:repeat(3,1fr);">
+          ${steps.map((st, idx) => `<div class="stepper__item ${idx <= curIdx ? 'is-active' : ''}">${idx + 1}. ${escapeSafe(st)}</div>`).join('')}
+        </div>
+      </div>`;
+    } catch (err) {
+      trackMount.innerHTML = `<div class="notice-banner" style="border-color:#b42318;">${escapeSafe(err.message)}</div>`;
+    }
+  });
 }
 
 function initContactForms() {

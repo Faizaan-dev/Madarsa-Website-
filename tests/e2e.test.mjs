@@ -615,4 +615,208 @@ test('5. Server-Side Sessions, Logout Invalidation, Role Spoofing Block, Back-Bu
   });
   const acadRevoked = await stu2.req('/api/student?resource=academics');
   assert.ok(!acadRevoked.data.certificates.some((c) => c.id === certRes.data.certificate.id));
+
+  // Verify revoked certificate returns valid=false publicly
+  const anonCheck = new CookieClient();
+  const verifyRevoked = await anonCheck.req(
+    `/api/public?action=verify&type=certificate&code=${encodeURIComponent(certRes.data.certificate.certificate_code)}`
+  );
+  assert.equal(verifyRevoked.status, 200);
+  assert.equal(verifyRevoked.data.verification.valid, false);
+});
+
+test('6. Advanced LMS: QR ID & certificate verification, timetable conflicts, admission tracking, fee receipt details, exam draft auto-save & true_false auto-grade, anonymous feedback & teacher PII privacy', async () => {
+  const admin = new CookieClient();
+  await admin.req('/api/auth?action=login', {
+    method: 'POST',
+    body: { identifier: seedSummary.admin.email, password: seedSummary.admin.password },
+  });
+
+  // 1) Student overview includes Digital ID Card & sanitized assignedTeachers (no phone/email/whatsapp)
+  const stusRes = await admin.req('/api/admin-users?resource=students');
+  const activeStu = stusRes.data.students.find((s) => s.status === 'active' && s.batch_id && s.user_id);
+  assert.ok(activeStu);
+
+  const stuClient = new CookieClient();
+  const stuLogin = await stuClient.req('/api/auth?action=login', {
+    method: 'POST',
+    body: { identifier: activeStu.student_code, password: seedSummary.studentPassword },
+  });
+  assert.equal(stuLogin.status, 200);
+
+  const ovRes = await stuClient.req('/api/student?resource=overview');
+  assert.equal(ovRes.status, 200);
+  assert.ok(ovRes.data.digitalIdCard?.cardCode || ovRes.data.profile?.studentCode);
+  assert.ok(Array.isArray(ovRes.data.assignedTeachers));
+  if (ovRes.data.assignedTeachers.length > 0) {
+    assert.equal(ovRes.data.assignedTeachers[0].phone, undefined);
+    assert.equal(ovRes.data.assignedTeachers[0].email, undefined);
+    assert.equal(ovRes.data.assignedTeachers[0].whatsapp, undefined);
+  }
+  assert.ok(ovRes.data.courseProgress && typeof ovRes.data.courseProgress.overallPercentage === 'number');
+
+  // 2) Public QR ID verification works without leaking student PII
+  const anon = new CookieClient();
+  const idVerify = await anon.req(
+    `/api/public?action=verify&type=id&code=${encodeURIComponent(activeStu.student_code)}`
+  );
+  assert.equal(idVerify.status, 200);
+  assert.equal(idVerify.data.verification.valid, true);
+  assert.equal(idVerify.data.verification.email, undefined);
+  assert.equal(idVerify.data.verification.phone, undefined);
+  assert.equal(idVerify.data.verification.guardianName, undefined);
+  assert.equal(idVerify.data.verification.address, undefined);
+
+  // 3) Duplicate certificate prevention (409) & valid certificate QR verification
+  const cert1 = await admin.req('/api/admin-academics?resource=certificates', {
+    method: 'POST',
+    body: { studentId: activeStu.id, title: 'Completion Honors', approveOverride: true },
+  });
+  assert.equal(cert1.status, 201);
+  const certDup = await admin.req('/api/admin-academics?resource=certificates', {
+    method: 'POST',
+    body: { studentId: activeStu.id, title: 'Duplicate Attempt', approveOverride: true },
+  });
+  assert.equal(certDup.status, 409);
+
+  const certVerify = await anon.req(
+    `/api/public?action=verify&type=certificate&code=${encodeURIComponent(cert1.data.certificate.certificate_code)}`
+  );
+  assert.equal(certVerify.status, 200);
+  assert.equal(certVerify.data.verification.valid, true);
+
+  // 4) Weekly timetable conflict detection (409) & PATCH update
+  const batchesRes = await admin.req('/api/admin-academics?resource=batches');
+  const firstBatch = batchesRes.data.batches[0];
+  const slot1 = await admin.req('/api/admin-academics?resource=timetable', {
+    method: 'POST',
+    body: {
+      batchId: firstBatch.id,
+      teacherId: firstBatch.teacher_id,
+      dayOfWeek: 'Sunday',
+      startTime: '19:00',
+      endTime: '20:00',
+      subject: 'Hifz Revision',
+      platform: 'Zoom',
+      meetLink: 'https://zoom.us/j/123456789',
+    },
+  });
+  assert.equal(slot1.status, 201);
+
+  const conflictSlot = await admin.req('/api/admin-academics?resource=timetable', {
+    method: 'POST',
+    body: {
+      batchId: firstBatch.id,
+      teacherId: firstBatch.teacher_id,
+      dayOfWeek: 'Sunday',
+      startTime: '19:30',
+      endTime: '20:30',
+      subject: 'Overlap Test',
+    },
+  });
+  assert.equal(conflictSlot.status, 409);
+
+  const patchSlot = await admin.req('/api/admin-academics?resource=timetable', {
+    method: 'PATCH',
+    body: { id: slot1.data.schedule.id, subject: 'Updated Hifz Revision' },
+  });
+  assert.equal(patchSlot.status, 200);
+  assert.equal(patchSlot.data.schedule.subject, 'Updated Hifz Revision');
+
+  // 5) Public admission status tracker enforces contact verification (403 mismatch, 200 match)
+  const coursesRes = await anon.req('/api/public');
+  const trackAdmSubmit = await anon.req('/api/public?action=admission', {
+    method: 'POST',
+    body: {
+      fullName: 'Tracked Applicant',
+      guardianName: 'Guardian Track',
+      phone: '+91 9811223344',
+      whatsapp: '+91 9811223344',
+      email: 'tracker.test@example.com',
+      address: 'Rampur UP',
+      courseId: coursesRes.data.courses[0].id,
+      preferredMode: 'Online',
+      preferredTiming: 'Morning 7:00 AM',
+      privacyConsent: true,
+    },
+  });
+  assert.equal(trackAdmSubmit.status, 201);
+  const admCode = trackAdmSubmit.data.admissionCode;
+
+  const wrongTrack = await anon.req(
+    `/api/public?action=track-admission&admissionCode=${encodeURIComponent(admCode)}&contact=wrong@example.com`
+  );
+  assert.equal(wrongTrack.status, 403);
+
+  const okTrack = await anon.req(
+    `/api/public?action=track-admission&admissionCode=${encodeURIComponent(admCode)}&contact=${encodeURIComponent('tracker.test@example.com')}`
+  );
+  assert.equal(okTrack.status, 200);
+  assert.equal(okTrack.data.admission.status, 'Pending');
+
+  // 6) Fee receipt returns complete breakdown (batchName, totalFeeAmount, remainingBalance, transactionId)
+  const feesRes = await stuClient.req('/api/student?resource=fees');
+  const verifiedPay = feesRes.data.payments.find((p) => p.status === 'verified');
+  if (verifiedPay) {
+    const rcpRes = await stuClient.req(`/api/payments?action=receipt&paymentId=${encodeURIComponent(verifiedPay.id)}`);
+    assert.equal(rcpRes.status, 200);
+    assert.ok('totalFeeAmount' in rcpRes.data.receipt);
+    assert.ok('remainingBalance' in rcpRes.data.receipt);
+    assert.ok('transactionId' in rcpRes.data.receipt);
+    assert.ok('batchName' in rcpRes.data.receipt);
+  }
+
+  // 7) Teacher creates True/False exam -> Student saves draft -> Student submits & auto-grades True/False
+  const tchList = await admin.req('/api/admin-users?resource=teachers');
+  const assignedTch = tchList.data.teachers.find((t) => t.id === firstBatch.teacher_id) || tchList.data.teachers.find((t) => t.user_id);
+  const stuSameBatch = stusRes.data.students.find((s) => s.batch_id === firstBatch.id && s.status === 'active');
+  if (assignedTch && stuSameBatch) {
+    const tchClient = new CookieClient();
+    await tchClient.req('/api/auth?action=login', {
+      method: 'POST',
+      body: { identifier: assignedTch.teacher_code, password: seedSummary.teacherPassword },
+    });
+    const tfExam = await tchClient.req('/api/teacher?resource=tests', {
+      method: 'POST',
+      body: { batchId: firstBatch.id, title: 'True/False Auto-Grade Quiz', testDate: '2026-12-22', examType: 'mcq', durationMinutes: 15, maxMarks: 5, passMarks: 3 },
+    });
+    assert.equal(tfExam.status, 201);
+    const tfQ = await tchClient.req('/api/teacher?resource=tests', {
+      method: 'POST',
+      body: { action: 'add-question', testId: tfExam.data.test.id, questionType: 'true_false', questionText: 'Madarsa timing is in Asia/Kolkata?', correctOption: 'True', marks: 5 },
+    });
+    assert.equal(tfQ.status, 201);
+
+    const bStuClient = new CookieClient();
+    await bStuClient.req('/api/auth?action=login', {
+      method: 'POST',
+      body: { identifier: stuSameBatch.student_code, password: seedSummary.studentPassword },
+    });
+    const draftRes = await bStuClient.req('/api/student?resource=academics', {
+      method: 'POST',
+      body: { action: 'save-draft', testId: tfExam.data.test.id, answers: { [tfQ.data.question.id]: 'True' } },
+    });
+    assert.equal(draftRes.status, 201);
+    assert.equal(draftRes.data.draftSaved, true);
+
+    const subExamRes = await bStuClient.req('/api/student?resource=academics', {
+      method: 'POST',
+      body: { testId: tfExam.data.test.id, answers: { [tfQ.data.question.id]: 'True' } },
+    });
+    assert.equal(subExamRes.status, 201);
+    assert.equal(subExamRes.data.attempt.auto_score, 5);
+    assert.equal(subExamRes.data.attempt.status, 'Evaluated');
+
+    // 8) Anonymous student feedback hides identity from Teacher view
+    const anonFb = await bStuClient.req('/api/student?resource=feedback', {
+      method: 'POST',
+      body: { category: 'Teaching Quality', subject: 'Helpful lessons', message: 'Anonymous praise', rating: 5, isAnonymous: true },
+    });
+    assert.equal(anonFb.status, 201);
+    const tchFb = await tchClient.req('/api/teacher?resource=feedback');
+    assert.equal(tchFb.status, 200);
+    const matchFb = tchFb.data.feedback.find((f) => f.id === anonFb.data.feedback.id);
+    assert.ok(matchFb);
+    assert.equal(matchFb.studentName, 'Anonymous Student');
+  }
 });

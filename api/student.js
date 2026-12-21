@@ -30,7 +30,7 @@ export default withHandler(async function handler(req, res) {
   // --- OVERVIEW / PROFILE ---
   if (resource === 'overview' && req.method === 'GET') {
     const today = todayKolkata();
-    const [course, batch, sessions, schedules, attendance, homework, submissions, testResults, progress, invoices, announcements, admission] =
+    const [course, batch, sessions, schedules, attendance, homework, submissions, tests, testResults, progress, invoices, announcements, admission, idCard, tbaRows, allTeachers] =
       await Promise.all([
         student.course_id ? db.findOne('courses', { id: student.course_id }) : null,
         student.batch_id ? db.findOne('batches', { id: student.batch_id }) : null,
@@ -39,14 +39,34 @@ export default withHandler(async function handler(req, res) {
         db.findAll('attendance', { student_id: student.id }, { orderBy: 'attendance_date', ascending: false }),
         batchIds.length ? db.findAll('homework', { batch_id: batchIds }, { orderBy: 'due_date', ascending: false }) : [],
         db.findAll('homework_submissions', { student_id: student.id }),
+        batchIds.length ? db.findAll('tests', { batch_id: batchIds }) : [],
         db.findAll('test_results', { student_id: student.id }),
         db.findAll('student_progress', { student_id: student.id }, { orderBy: 'updated_at', ascending: false }),
         db.findAll('invoices', { student_id: student.id }, { orderBy: 'due_date', ascending: false }),
         db.findAll('announcements', { is_published: true }, { orderBy: 'publish_date', ascending: false }),
         db.findOne('admissions', { approved_student_id: student.id }),
+        db.findOne('digital_id_cards', { student_id: student.id }),
+        batchIds.length ? db.findAll('teacher_batch_assignments', { batch_id: batchIds }) : [],
+        db.findAll('teachers', { status: 'active' }),
       ]);
 
-    const teacher = batch?.teacher_id ? await db.findOne('teachers', { id: batch.teacher_id }) : null;
+    const assignedTeacherIds = new Set([batch?.teacher_id, ...tbaRows.map((a) => a.teacher_id)].filter(Boolean));
+    // Strictly exclude private teacher phone, whatsapp, and email from student view!
+    const assignedTeachers = allTeachers
+      .filter((t) => assignedTeacherIds.has(t.id))
+      .map((t) => ({
+        id: t.id,
+        teacherCode: t.teacher_code,
+        fullName: t.full_name,
+        roleTitle: t.role_title,
+        initials: t.initials,
+        qualification: t.qualification,
+        experienceYears: t.experience_years || 0,
+        subjects: t.subjects || (course?.name || 'Quran & Islamic Studies'),
+        bio: t.bio,
+      }));
+    const teacher = assignedTeachers[0] || null;
+
     const presentCount = attendance.filter((a) => a.status === 'Present' || a.status === 'Late').length;
     const attendancePct = attendance.length ? Math.round((presentCount / attendance.length) * 100) : 100;
 
@@ -54,6 +74,7 @@ export default withHandler(async function handler(req, res) {
     const upcomingClasses = sessions.filter((s) => s.session_date >= today && s.status !== 'Cancelled');
     const submittedIds = new Set(submissions.map((s) => s.homework_id));
     const pendingHomework = homework.filter((h) => h.status === 'Active' && !submittedIds.has(h.id)).length;
+    const hwCompletedPct = homework.length ? Math.round((submittedIds.size / homework.length) * 100) : 100;
 
     const nowIso = new Date().toISOString();
     const visibleAnnouncements = announcements.filter(
@@ -67,9 +88,28 @@ export default withHandler(async function handler(req, res) {
           (a.target_scope === 'student' && a.target_student_id === student.id))
     );
 
+    const totalLessons = Number(course?.total_lessons || 10);
+    const lessonsCompleted = progress.filter((p) => p.is_completed || Number(p.completion_percentage) >= 100).length;
     const avgProgress = progress.length
       ? Math.round(progress.reduce((s, p) => s + Number(p.completion_percentage || 0), 0) / progress.length)
       : 0;
+    const testMap = Object.fromEntries(tests.map((t) => [t.id, t]));
+    const assessmentPct = testResults.length
+      ? Math.round(
+          testResults.reduce((s, r) => {
+            const max = Number(testMap[r.test_id]?.max_marks || 100);
+            return s + (max > 0 ? (Number(r.obtained_marks) / max) * 100 : 0);
+          }, 0) / testResults.length
+        )
+      : 0;
+    const certEligible =
+      avgProgress >= Number(course?.min_progress_for_cert ?? 100) &&
+      attendancePct >= Number(course?.min_attendance_for_cert ?? 75);
+
+    let photoUrl = null;
+    if (student.profile_photo_path) {
+      photoUrl = (await db.storageGetSignedUrl({ storagePath: student.profile_photo_path, userId: ctx.userId })).url;
+    }
 
     return sendJson(res, 200, {
       ok: true,
@@ -83,13 +123,36 @@ export default withHandler(async function handler(req, res) {
         whatsapp: student.whatsapp,
         guardianName: student.guardian_name,
         address: student.address,
+        photoUrl,
         admissionDate: student.admission_date,
         admissionStatus: admission?.status || 'Approved',
         admissionCode: admission?.admission_code || null,
-        idCardStatus: student.id_card_status || 'active',
+        admissionTimeline: admission
+          ? {
+              submittedAt: admission.created_at,
+              reviewedAt: admission.reviewed_at,
+              reviewNotes: admission.review_notes,
+            }
+          : null,
+        idCardStatus: idCard?.status || student.id_card_status || 'active',
         status: student.status,
       },
-      enrolledCourse: course ? { id: course.id, name: course.name, level: course.level, duration: course.duration } : null,
+      digitalIdCard: idCard
+        ? {
+            cardCode: idCard.card_code,
+            qrToken: idCard.qr_token,
+            academicYear: idCard.academic_year,
+            status: idCard.status,
+            issuedAt: idCard.issued_at,
+          }
+        : {
+            cardCode: student.student_code,
+            qrToken: null,
+            academicYear: '2026-2027',
+            status: student.id_card_status || 'active',
+            issuedAt: student.admission_date,
+          },
+      enrolledCourse: course ? { id: course.id, name: course.name, level: course.level, duration: course.duration, totalLessons } : null,
       assignedBatch: batch
         ? {
             id: batch.id,
@@ -102,12 +165,24 @@ export default withHandler(async function handler(req, res) {
             meetLink: batch.meet_link,
           }
         : null,
-      assignedTeacher: teacher ? { fullName: teacher.full_name, roleTitle: teacher.role_title, qualification: teacher.qualification } : null,
+      assignedTeacher: teacher,
+      assignedTeachers,
       timetable: schedules,
+      courseProgress: {
+        overallPercentage: avgProgress,
+        lessonsCompleted,
+        totalLessons,
+        remainingLessons: Math.max(0, totalLessons - lessonsCompleted),
+        homeworkPercentage: hwCompletedPct,
+        assessmentPercentage: assessmentPct,
+        attendancePercentage: attendancePct,
+        certificateEligible: certEligible,
+      },
       metrics: {
         attendancePercentage: attendancePct,
         upcomingClassesCount: upcomingClasses.length,
         pendingHomeworkCount: pendingHomework,
+        upcomingExamsCount: tests.filter((t) => t.test_date >= today && t.status !== 'Published').length,
         totalFeeDue: totalDue,
         courseProgressPercentage: avgProgress,
         testCount: testResults.length,
@@ -233,31 +308,105 @@ export default withHandler(async function handler(req, res) {
         return sendError(res, 403, 'You can only attempt examinations assigned to your batch.', 'FORBIDDEN');
       }
       const existingAttempt = await db.findOne('exam_attempts', { test_id: test.id, student_id: student.id });
-      if (existingAttempt) {
+      if (existingAttempt && existingAttempt.status !== 'In Progress') {
         return sendError(res, 409, 'You have already submitted this examination.');
       }
-      const questions = await db.findAll('exam_questions', { test_id: test.id }, { orderBy: 'sort_order', ascending: true });
+
       const answers = body.answers && typeof body.answers === 'object' ? body.answers : {};
+      let attachmentPath = existingAttempt?.attachment_path || null;
+      let attachmentName = existingAttempt?.attachment_name || null;
+      if (body.attachmentBase64 && body.attachmentName) {
+        const buf = Buffer.from(body.attachmentBase64.replace(/^data:[^;]+;base64,/, ''), 'base64');
+        const check = validateUploadFile(body.attachmentName, buf.length, 5);
+        if (!check.ok) return sendError(res, 400, check.error);
+        const saved = await db.storageSave({ folder: `exams/${student.id}`, filename: check.safeFilename, buffer: buf });
+        attachmentPath = saved.storagePath;
+        attachmentName = check.safeFilename;
+      }
+
+      if (body.action === 'save-draft') {
+        if (existingAttempt) {
+          const [upd] = await db.update('exam_attempts', { id: existingAttempt.id }, {
+            answers_json: answers,
+            attachment_path: attachmentPath,
+            attachment_name: attachmentName,
+            last_saved_at: new Date().toISOString(),
+          });
+          return sendJson(res, 200, { ok: true, attempt: upd, draftSaved: true });
+        }
+        const draft = await db.insert('exam_attempts', {
+          test_id: test.id,
+          student_id: student.id,
+          answers_json: answers,
+          auto_score: 0,
+          manual_score: 0,
+          total_score: 0,
+          percentage: 0,
+          passed: false,
+          attachment_path: attachmentPath,
+          attachment_name: attachmentName,
+          status: 'In Progress',
+        });
+        return sendJson(res, 201, { ok: true, attempt: draft, draftSaved: true });
+      }
+
+      const questions = await db.findAll('exam_questions', { test_id: test.id }, { orderBy: 'sort_order', ascending: true });
       let autoScore = 0;
       let hasWritten = false;
       for (const qn of questions) {
-        if (qn.question_type === 'mcq') {
-          if (String(answers[qn.id] || '').trim() === String(qn.correct_option || '').trim()) {
+        if (qn.question_type === 'mcq' || qn.question_type === 'true_false') {
+          if (String(answers[qn.id] || '').trim().toLowerCase() === String(qn.correct_option || '').trim().toLowerCase()) {
             autoScore += Number(qn.marks || 0);
           }
         } else {
           hasWritten = true;
         }
       }
-      const attempt = await db.insert('exam_attempts', {
-        test_id: test.id,
-        student_id: student.id,
-        answers_json: answers,
-        auto_score: autoScore,
-        manual_score: 0,
-        total_score: autoScore,
-        status: hasWritten ? 'Submitted' : 'Evaluated',
-      });
+      const percentage = test.max_marks > 0 ? Number(((autoScore / Number(test.max_marks)) * 100).toFixed(2)) : 0;
+      const passed = !hasWritten && autoScore >= Number(test.pass_marks || 0);
+      const finalStatus = hasWritten ? 'Submitted' : 'Evaluated';
+
+      let attempt;
+      if (existingAttempt) {
+        [attempt] = await db.update('exam_attempts', { id: existingAttempt.id }, {
+          answers_json: answers,
+          auto_score: autoScore,
+          total_score: autoScore,
+          percentage,
+          passed,
+          attachment_path: attachmentPath,
+          attachment_name: attachmentName,
+          status: finalStatus,
+          submitted_at: new Date().toISOString(),
+        });
+      } else {
+        attempt = await db.insert('exam_attempts', {
+          test_id: test.id,
+          student_id: student.id,
+          answers_json: answers,
+          auto_score: autoScore,
+          manual_score: 0,
+          total_score: autoScore,
+          percentage,
+          passed,
+          attachment_path: attachmentPath,
+          attachment_name: attachmentName,
+          status: finalStatus,
+        });
+      }
+
+      // Sync objective-only exam score to test_results
+      if (!hasWritten) {
+        const existingRes = await db.findOne('test_results', { test_id: test.id, student_id: student.id });
+        if (!existingRes) {
+          await db.insert('test_results', {
+            test_id: test.id,
+            student_id: student.id,
+            obtained_marks: autoScore,
+            remarks: passed ? 'Passed (Auto-Graded)' : 'Auto-Graded',
+          });
+        }
+      }
       return sendJson(res, 201, { ok: true, attempt });
     }
 
@@ -322,10 +471,14 @@ export default withHandler(async function handler(req, res) {
       if (!subject || !message) return sendError(res, 400, 'Subject and message are required.');
       const created = await db.insert('student_feedback', {
         student_id: student.id,
+        teacher_id: body.teacherId || null,
+        course_id: body.courseId || student.course_id || null,
+        batch_id: student.batch_id || null,
         category: String(body.category || 'General').trim(),
         subject,
         message,
         rating: body.rating ? Math.max(1, Math.min(5, Number(body.rating))) : null,
+        is_anonymous: Boolean(body.isAnonymous),
         status: 'New',
       });
       return sendJson(res, 201, { ok: true, feedback: created });

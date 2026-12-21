@@ -291,27 +291,32 @@ window.NQA_DASHBOARD = (() => {
       openModal(
         `Fee Receipt — ${r.receiptCode}`,
         `<div id="printable-receipt">
-          <div class="notice-banner notice-banner--info" style="margin-bottom:1rem;">
-            <strong>${esc(r.academyName || c.academyName)}</strong><br>
-            ${esc(r.academyAddress || c.address)}<br>
-            <small>Phone: ${esc(r.academyPhone || c.phone)} • Email: ${esc(r.academyEmail || c.email)}</small>
+          <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:0.85rem;padding:0.75rem;background:var(--color-ivory);border-radius:10px;border:1px solid var(--color-gold-light);">
+            <div class="nav__logo" aria-hidden="true">نور</div>
+            <div>
+              <strong style="color:var(--color-emerald);font-size:1.05rem;">${esc(r.academyName || c.academyName)}</strong><br>
+              <small>${esc(r.academyAddress || c.address)}</small><br>
+              <small>Phone: ${esc(r.academyPhone || c.phone)} • Email: ${esc(r.academyEmail || c.email)}</small>
+            </div>
           </div>
           <table class="data-table">
             <tbody>
               <tr><th>Receipt Number</th><td><strong>${esc(r.receiptCode)}</strong></td></tr>
-              <tr><th>Student ID</th><td>${esc(r.studentCode)}</td></tr>
-              <tr><th>Student Name</th><td>${esc(r.studentName)}</td></tr>
-              <tr><th>Course</th><td>${esc(r.courseName || '—')}</td></tr>
-              <tr><th>Invoice</th><td>${esc(r.invoiceCode)} (${esc(r.feeType)})</td></tr>
-              <tr><th>Amount Paid</th><td><strong>₹${Number(r.amount).toFixed(2)} ${esc(r.currency)}</strong></td></tr>
-              <tr><th>Method</th><td>${esc(r.paymentMethod)}</td></tr>
-              <tr><th>Status</th><td>${statusBadge(r.status)}</td></tr>
-              <tr><th>Date</th><td>${esc(new Date(r.verifiedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }))}</td></tr>
+              <tr><th>Student Name &amp; ID</th><td>${esc(r.studentName)} (<strong>${esc(r.studentCode)}</strong>)</td></tr>
+              <tr><th>Course &amp; Batch</th><td>${esc(r.courseName || '—')} ${r.batchName ? `• ${esc(r.batchName)}` : ''}</td></tr>
+              <tr><th>Invoice &amp; Fee Type</th><td>${esc(r.invoiceCode)} (${esc(r.feeType)})</td></tr>
+              <tr><th>Total Fee Amount</th><td>₹${Number(r.totalFeeAmount ?? r.amount).toFixed(2)} ${esc(r.currency)}</td></tr>
+              <tr><th>Paid Amount</th><td><strong>₹${Number(r.amount).toFixed(2)} ${esc(r.currency)}</strong></td></tr>
+              <tr><th>Remaining Balance</th><td>₹${Number(r.remainingBalance ?? 0).toFixed(2)} ${esc(r.currency)}</td></tr>
+              <tr><th>Payment Method</th><td>${esc(r.paymentMethod)}</td></tr>
+              <tr><th>Transaction ID</th><td><code>${esc(r.transactionId || r.receiptCode)}</code></td></tr>
+              <tr><th>Payment Status</th><td>${statusBadge(r.status)}</td></tr>
+              <tr><th>Payment Date</th><td>${esc(new Date(r.verifiedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }))}</td></tr>
             </tbody>
           </table>
         </div>
-        <div style="display:flex;justify-content:flex-end;gap:0.75rem;margin-top:1rem;">
-          <button type="button" class="btn btn--primary" onclick="window.print()">Print / Save PDF Receipt</button>
+        <div style="display:flex;justify-content:flex-end;gap:0.75rem;margin-top:1rem;" class="no-print">
+          <button type="button" class="btn btn--primary" onclick="window.print()">Download / Print PDF Receipt</button>
         </div>`
       );
     } catch (err) {

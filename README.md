@@ -17,10 +17,10 @@ All contact fields are centralized in `js/config.js` (`NQA_CONTACT`) and persist
 ---
 
 ## Architecture Overview
-- **Frontend:** Preserved public HTML/CSS/Vanilla JS pages (`index.html`, `about.html`, `courses.html`, `course-details.html`, `teachers.html`, `gallery.html`, `events.html`, `fees.html`, `donation.html`, `admission.html`, `contact.html`, `privacy.html`, `terms.html`) + Auth Portals (`login/*.html`) + Role Dashboards (`dashboard/admin/`, `dashboard/teacher/`, `dashboard/student/`).
+- **Frontend:** Preserved public HTML/CSS/Vanilla JS pages (`index.html`, `about.html`, `courses.html`, `course-details.html`, `teachers.html`, `gallery.html`, `events.html`, `fees.html`, `donation.html`, `admission.html`, `contact.html`, `verify.html`, `privacy.html`, `terms.html`) + Auth Portals (`login/*.html`) + Role Dashboards (`dashboard/admin/`, `dashboard/teacher/`, `dashboard/student/`).
 - **Backend APIs:** 10 Vercel Serverless Functions in `/api/` (`health.js`, `auth.js`, `public.js`, `admin-users.js`, `admin-academics.js`, `teacher.js`, `student.js`, `payments.js`, `notifications.js`, `files.js`).
 - **Database & Auth:**
-  - **Production / Vercel:** Supabase PostgreSQL (`supabase/migrations/001`–`006`), Supabase Auth, and Supabase Private Storage.
+  - **Production / Vercel:** Supabase PostgreSQL (`supabase/migrations/001`–`008`), Supabase Auth, and Supabase Private Storage.
   - **Isolated Local Demo / E2E Test DB:** Node 24 `node:sqlite` (`lib/db/sqlite-adapter.mjs`) with identical relational constraints, triggers, scrypt password hashing, and signed HTTP-only session cookies.
 
 ---

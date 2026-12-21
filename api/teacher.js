@@ -329,6 +329,18 @@ export default withHandler(async function handler(req, res) {
         attachment_name: attachmentName,
         status: 'Active',
       });
+      const batchStus = await db.findAll('students', { batch_id: batch.id, status: 'active' });
+      for (const st of batchStus) {
+        if (st.user_id) {
+          await db.insert('notifications', {
+            user_id: st.user_id,
+            title: `New Homework: ${hw.title}`,
+            message: `Due on ${hw.due_date}. Check Homework tab to view instructions and submit.`,
+            category: 'Homework',
+            is_read: false,
+          });
+        }
+      }
       return sendJson(res, 201, { ok: true, homework: hw });
     }
 
@@ -356,7 +368,8 @@ export default withHandler(async function handler(req, res) {
       if (!sub) return sendError(res, 404, 'Submission not found.');
       const hw = await db.findOne('homework', { id: sub.homework_id });
       assertBatchAccess(hw?.batch_id);
-      const nextStatus = status === 'Resubmission Requested' ? 'Resubmission Requested' : 'Reviewed';
+      const allowedStatuses = new Set(['Under Review', 'Reviewed', 'Graded', 'Resubmission Requested', 'Resubmission Required']);
+      const nextStatus = allowedStatuses.has(status) ? status : 'Graded';
       const [updated] = await db.update('homework_submissions', { id: submissionId }, {
         feedback: feedback || null,
         grade: grade || null,
@@ -365,6 +378,16 @@ export default withHandler(async function handler(req, res) {
         reviewed_by: ctx.userId,
         reviewed_at: new Date().toISOString(),
       });
+      const subStu = await db.findOne('students', { id: sub.student_id });
+      if (subStu?.user_id) {
+        await db.insert('notifications', {
+          user_id: subStu.user_id,
+          title: `Homework ${nextStatus}: ${hw?.title || ''}`,
+          message: feedback || `Your homework status is now ${nextStatus}.`,
+          category: 'Homework',
+          is_read: false,
+        });
+      }
       return sendJson(res, 200, { ok: true, submission: updated });
     }
 
@@ -443,17 +466,35 @@ export default withHandler(async function handler(req, res) {
         const test = await db.findOne('tests', { id: body.testId });
         if (!test) return sendError(res, 404, 'Test not found.');
         assertBatchAccess(test.batch_id);
-        const qType = body.questionType === 'written' ? 'written' : 'mcq';
+        const validTypes = new Set(['mcq', 'true_false', 'short_answer', 'long_written', 'written', 'file_submission']);
+        const qType = validTypes.has(body.questionType) ? body.questionType : 'mcq';
+        const isObjective = qType === 'mcq' || qType === 'true_false';
+        const options = qType === 'true_false' ? ['True', 'False'] : (isObjective && Array.isArray(body.options) ? body.options : []);
         const qn = await db.insert('exam_questions', {
           test_id: test.id,
           question_text: String(body.questionText || '').trim(),
           question_type: qType,
-          options_json: qType === 'mcq' && Array.isArray(body.options) ? body.options : [],
-          correct_option: qType === 'mcq' ? String(body.correctOption || '') : null,
+          options_json: options,
+          correct_option: isObjective ? String(body.correctOption || '') : null,
           marks: Number(body.marks || 1),
           sort_order: Number(body.sortOrder || 0),
         });
         return sendJson(res, 201, { ok: true, question: qn });
+      }
+
+      if (body.action === 'edit-test') {
+        const test = await db.findOne('tests', { id: body.testId });
+        if (!test) return sendError(res, 404, 'Test not found.');
+        assertBatchAccess(test.batch_id);
+        const patch = {};
+        if (body.title !== undefined) patch.title = String(body.title).trim();
+        if (body.testDate !== undefined) patch.test_date = body.testDate;
+        if (body.scheduledTime !== undefined) patch.scheduled_time = body.scheduledTime;
+        if (body.durationMinutes !== undefined) patch.duration_minutes = Number(body.durationMinutes || 30);
+        if (body.maxMarks !== undefined) patch.max_marks = Number(body.maxMarks);
+        if (body.passMarks !== undefined) patch.pass_marks = Number(body.passMarks);
+        const [updated] = await db.update('tests', { id: test.id }, patch);
+        return sendJson(res, 200, { ok: true, test: updated });
       }
 
       if (body.action === 'evaluate-attempt') {
@@ -464,9 +505,14 @@ export default withHandler(async function handler(req, res) {
         assertBatchAccess(test.batch_id);
         const manualScore = Math.max(0, Number(body.manualScore || 0));
         const totalScore = Math.min(Number(test.max_marks), Number(attempt.auto_score || 0) + manualScore);
+        const percentage = test.max_marks > 0 ? Number(((totalScore / Number(test.max_marks)) * 100).toFixed(2)) : 0;
+        const passed = totalScore >= Number(test.pass_marks || 0);
         const [updated] = await db.update('exam_attempts', { id: attempt.id }, {
           manual_score: manualScore,
           total_score: totalScore,
+          percentage,
+          passed,
+          teacher_feedback: body.remarks || null,
           status: 'Evaluated',
           evaluated_by: ctx.userId,
           evaluated_at: new Date().toISOString(),
@@ -480,6 +526,16 @@ export default withHandler(async function handler(req, res) {
         }
         if (body.publish && perms.can_publish_exam_results) {
           await db.update('tests', { id: test.id }, { status: 'Published' });
+          const attStu = await db.findOne('students', { id: attempt.student_id });
+          if (attStu?.user_id) {
+            await db.insert('notifications', {
+              user_id: attStu.user_id,
+              title: `Exam Result Published: ${test.title}`,
+              message: `Score: ${totalScore}/${test.max_marks} (${percentage}%) — ${passed ? 'Passed' : 'Needs Improvement'}.`,
+              category: 'Examination',
+              is_read: false,
+            });
+          }
         }
         return sendJson(res, 200, { ok: true, attempt: updated });
       }
@@ -543,12 +599,26 @@ export default withHandler(async function handler(req, res) {
         description: d.description || null,
         test_date: d.testDate,
         scheduled_time: body.scheduledTime || null,
+        start_at: body.startAt || null,
+        end_at: body.endAt || null,
         exam_type: ['mcq', 'written', 'mixed'].includes(body.examType) ? body.examType : 'mixed',
         duration_minutes: Number(body.durationMinutes || 30),
         max_marks: d.maxMarks,
         pass_marks: Math.min(d.passMarks, d.maxMarks),
         status: d.status === 'Published' && !perms.can_publish_exam_results ? 'Completed' : d.status,
       });
+      const batchStus = await db.findAll('students', { batch_id: batch.id, status: 'active' });
+      for (const st of batchStus) {
+        if (st.user_id) {
+          await db.insert('notifications', {
+            user_id: st.user_id,
+            title: `Upcoming Exam: ${created.title}`,
+            message: `Scheduled on ${created.test_date} (${created.duration_minutes} mins, Max ${created.max_marks} marks).`,
+            category: 'Examination',
+            is_read: false,
+          });
+        }
+      }
       return sendJson(res, 201, { ok: true, test: created });
     }
   }
@@ -573,17 +643,21 @@ export default withHandler(async function handler(req, res) {
     }
     if (req.method === 'POST') {
       const body = await readJsonBody(req);
-      const { studentId, batchId, lessonTitle, completionPercentage, remarks } = body;
+      const { studentId, batchId, lessonTitle, lessonNumber, completionPercentage, isCompleted, remarks } = body;
       assertBatchAccess(batchId);
       const stu = await db.findOne('students', { id: studentId });
       if (!stu || stu.batch_id !== batchId) return sendError(res, 403, 'Student is not in this batch.');
-      const pct = Math.max(0, Math.min(100, Number(completionPercentage || 0)));
+      const pct = Math.max(0, Math.min(100, Number(completionPercentage ?? (isCompleted ? 100 : 0))));
+      const completedFlag = Boolean(isCompleted ?? pct >= 100);
       const created = await db.insert('student_progress', {
         student_id: studentId,
         course_id: stu.course_id,
         batch_id: batchId,
         lesson_title: String(lessonTitle || 'Lesson Update').trim(),
+        lesson_number: Number(lessonNumber || 1),
         completion_percentage: pct,
+        is_completed: completedFlag,
+        completed_at: completedFlag ? new Date().toISOString() : null,
         remarks: remarks || null,
         updated_by: ctx.userId,
       });
@@ -705,6 +779,35 @@ export default withHandler(async function handler(req, res) {
     });
   }
 
+  // --- TEACHER FEEDBACK (assigned batches/classes only, anonymous identity hidden) ---
+  if (resource === 'feedback' && req.method === 'GET') {
+    const [allFb, students] = await Promise.all([
+      db.findAll('student_feedback', {}, { orderBy: 'created_at', ascending: false }),
+      db.findAll('students'),
+    ]);
+    const stuMap = Object.fromEntries(students.map((s) => [s.id, s]));
+    const visible = allFb.filter(
+      (f) =>
+        f.teacher_id === teacherId ||
+        (f.batch_id && assignedBatchIds.includes(f.batch_id)) ||
+        (stuMap[f.student_id] && assignedBatchIds.includes(stuMap[f.student_id].batch_id))
+    );
+    return sendJson(res, 200, {
+      ok: true,
+      feedback: visible.map((f) => ({
+        id: f.id,
+        category: f.category,
+        subject: f.subject,
+        message: f.message,
+        rating: f.rating,
+        is_anonymous: Boolean(f.is_anonymous),
+        studentName: f.is_anonymous ? 'Anonymous Student' : (stuMap[f.student_id]?.full_name || 'Student'),
+        status: f.status,
+        created_at: f.created_at,
+      })),
+    });
+  }
+
   // --- TEACHER PROFILE (permitted self fields only) ---
   if (resource === 'profile') {
     if (req.method === 'GET') {
@@ -716,7 +819,16 @@ export default withHandler(async function handler(req, res) {
       if (body.phone !== undefined) patch.phone = String(body.phone || '').trim() || null;
       if (body.whatsapp !== undefined) patch.whatsapp = String(body.whatsapp || '').trim() || null;
       if (body.qualification !== undefined) patch.qualification = String(body.qualification || '').trim() || null;
+      if (body.experienceYears !== undefined) patch.experience_years = Math.max(0, Number(body.experienceYears || 0));
+      if (body.subjects !== undefined) patch.subjects = String(body.subjects || '').trim() || null;
       if (body.bio !== undefined) patch.bio = String(body.bio || '').trim() || null;
+      if (body.photoBase64 && body.photoName) {
+        const buf = Buffer.from(body.photoBase64.replace(/^data:[^;]+;base64,/, ''), 'base64');
+        const check = validateUploadFile(body.photoName, buf.length, 3);
+        if (!check.ok) return sendError(res, 400, check.error);
+        const saved = await db.storageSave({ folder: `photos/teachers/${teacherId}`, filename: check.safeFilename, buffer: buf });
+        patch.profile_photo_path = saved.storagePath;
+      }
       const [updated] = await db.update('teachers', { id: teacherId }, patch);
       return sendJson(res, 200, { ok: true, teacher: updated });
     }

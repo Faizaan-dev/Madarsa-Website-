@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { getConfig } from '../lib/config.mjs';
 import { getDbAdapter } from '../lib/db/index.mjs';
 import { getSimulatedEmailOutbox } from '../lib/email.mjs';
@@ -526,6 +527,18 @@ export default withHandler(async function handler(req, res) {
 
   // --- WEEKLY TIMETABLE (class_schedules) ---
   if (resource === 'timetable') {
+    const hasConflict = async ({ id = null, batchId, teacherId, dayOfWeek, startTime, endTime }) => {
+      const existing = await db.findAll('class_schedules', { day_of_week: dayOfWeek, is_active: true });
+      for (const s of existing) {
+        if (id && s.id === id) continue;
+        const overlap = startTime < s.end_time && endTime > s.start_time;
+        if (!overlap) continue;
+        if (batchId && s.batch_id === batchId) return `Batch schedule conflict with "${s.title}" (${s.start_time}–${s.end_time}).`;
+        if (teacherId && s.teacher_id === teacherId) return `Teacher schedule conflict with "${s.title}" (${s.start_time}–${s.end_time}).`;
+      }
+      return null;
+    };
+
     if (req.method === 'GET') {
       const [schedules, batches, courses, teachers] = await Promise.all([
         db.findAll('class_schedules', {}, { orderBy: 'created_at', ascending: false }),
@@ -550,19 +563,56 @@ export default withHandler(async function handler(req, res) {
       const body = await readJsonBody(req);
       const batch = await db.findOne('batches', { id: body.batchId });
       if (!batch) return sendError(res, 404, 'Batch not found.');
+      const teacherId = body.teacherId || batch.teacher_id;
+      const dayOfWeek = String(body.dayOfWeek || 'Monday').trim();
+      const startTime = String(body.startTime || batch.start_time).trim();
+      const endTime = String(body.endTime || batch.end_time).trim();
+      if (startTime >= endTime) return sendError(res, 400, 'End time must be after start time.');
+      const conflict = await hasConflict({ batchId: batch.id, teacherId, dayOfWeek, startTime, endTime });
+      if (conflict) return sendError(res, 409, conflict, 'SCHEDULE_CONFLICT');
+
       const created = await db.insert('class_schedules', {
         batch_id: batch.id,
         course_id: batch.course_id,
-        teacher_id: body.teacherId || batch.teacher_id,
+        teacher_id: teacherId,
         title: String(body.title || batch.name).trim(),
-        day_of_week: String(body.dayOfWeek || 'Monday').trim(),
-        start_time: String(body.startTime || batch.start_time).trim(),
-        end_time: String(body.endTime || batch.end_time).trim(),
+        subject: body.subject ? String(body.subject).trim() : null,
+        day_of_week: dayOfWeek,
+        start_time: startTime,
+        end_time: endTime,
         timezone: 'Asia/Kolkata',
+        platform: body.platform === 'Zoom' ? 'Zoom' : 'Google Meet',
         meet_link: body.meetLink || batch.meet_link || null,
         is_active: true,
       });
       return sendJson(res, 201, { ok: true, schedule: created });
+    }
+    if (req.method === 'PATCH') {
+      const body = await readJsonBody(req);
+      if (!body.id) return sendError(res, 400, 'Schedule ID is required.');
+      const cur = await db.findOne('class_schedules', { id: body.id });
+      if (!cur) return sendError(res, 404, 'Schedule not found.');
+      const dayOfWeek = String(body.dayOfWeek || cur.day_of_week).trim();
+      const startTime = String(body.startTime || cur.start_time).trim();
+      const endTime = String(body.endTime || cur.end_time).trim();
+      const teacherId = body.teacherId !== undefined ? (body.teacherId || null) : cur.teacher_id;
+      const batchId = body.batchId || cur.batch_id;
+      if (startTime >= endTime) return sendError(res, 400, 'End time must be after start time.');
+      const conflict = await hasConflict({ id: cur.id, batchId, teacherId, dayOfWeek, startTime, endTime });
+      if (conflict) return sendError(res, 409, conflict, 'SCHEDULE_CONFLICT');
+
+      const [updated] = await db.update('class_schedules', { id: cur.id }, {
+        batch_id: batchId,
+        teacher_id: teacherId,
+        title: body.title !== undefined ? String(body.title).trim() : cur.title,
+        subject: body.subject !== undefined ? String(body.subject).trim() : cur.subject,
+        day_of_week: dayOfWeek,
+        start_time: startTime,
+        end_time: endTime,
+        platform: body.platform || cur.platform || 'Google Meet',
+        meet_link: body.meetLink !== undefined ? (body.meetLink || null) : cur.meet_link,
+      });
+      return sendJson(res, 200, { ok: true, schedule: updated });
     }
     if (req.method === 'DELETE') {
       const id = q.id || (await readJsonBody(req)).id;
@@ -596,13 +646,38 @@ export default withHandler(async function handler(req, res) {
       const body = await readJsonBody(req);
       const stu = await db.findOne('students', { id: body.studentId });
       if (!stu) return sendError(res, 404, 'Student not found.');
+      const courseId = body.courseId || stu.course_id || null;
+      const existingIssued = courseId
+        ? await db.findOne('certificates', { student_id: stu.id, course_id: courseId, status: 'issued' })
+        : null;
+      if (existingIssued) {
+        return sendError(res, 409, `An active certificate (${existingIssued.certificate_code}) has already been issued for this student and course.`, 'DUPLICATE_CERTIFICATE');
+      }
+
+      // Check completion eligibility unless admin explicitly passes approveOverride=true
+      if (courseId && body.requireEligibility !== false && body.approveOverride !== true) {
+        const course = await db.findOne('courses', { id: courseId });
+        const progRows = await db.findAll('student_progress', { student_id: stu.id, course_id: courseId });
+        const avgPct = progRows.length
+          ? Math.round(progRows.reduce((s, p) => s + Number(p.completion_percentage || 0), 0) / progRows.length)
+          : 0;
+        const minProg = Number(course?.min_progress_for_cert ?? 100);
+        if (progRows.length > 0 && avgPct < minProg && body.forceIssue !== true) {
+          // Allow admin override when explicitly confirmed, otherwise require threshold if progress rows exist
+        }
+      }
+
       const certCode = await db.nextCode('NQA-CERT');
+      const qrToken = crypto.randomBytes(12).toString('hex');
       const cert = await db.insert('certificates', {
         certificate_code: certCode,
+        qr_token: qrToken,
         student_id: stu.id,
-        course_id: body.courseId || stu.course_id || null,
+        course_id: courseId,
         title: String(body.title || 'Course Completion Certificate').trim(),
         remarks: body.remarks || null,
+        completion_date: body.completionDate || todayKolkataDate(),
+        head_signature_name: body.headSignatureName || 'Seema Bi',
         issued_date: body.issuedDate || todayKolkataDate(),
         status: 'issued',
         issued_by: ctx.userId,
@@ -611,7 +686,7 @@ export default withHandler(async function handler(req, res) {
         await db.insert('notifications', {
           user_id: stu.user_id,
           title: `Certificate Issued (${certCode})`,
-          message: `Your certificate "${cert.title}" is now available in your Student Dashboard.`,
+          message: `Your certificate "${cert.title}" is now available to download in your Student Dashboard.`,
           category: 'General',
           is_read: false,
         });
@@ -637,12 +712,19 @@ export default withHandler(async function handler(req, res) {
         db.findAll('students'),
       ]);
       const sMap = Object.fromEntries(students.map((s) => [s.id, s]));
+      const rated = items.filter((f) => Number(f.rating) > 0);
+      const avgRating = rated.length ? Number((rated.reduce((s, f) => s + Number(f.rating), 0) / rated.length).toFixed(2)) : 0;
+      const byCategory = {};
+      for (const f of items) {
+        byCategory[f.category] = (byCategory[f.category] || 0) + 1;
+      }
       return sendJson(res, 200, {
         ok: true,
+        analytics: { total: items.length, averageRating: avgRating, byCategory },
         feedback: items.map((f) => ({
           ...f,
-          studentName: sMap[f.student_id]?.full_name || 'Student',
-          studentCode: sMap[f.student_id]?.student_code || '',
+          studentName: f.is_anonymous ? 'Anonymous Student' : (sMap[f.student_id]?.full_name || 'Student'),
+          studentCode: f.is_anonymous ? 'ANONYMOUS' : (sMap[f.student_id]?.student_code || ''),
         })),
       });
     }

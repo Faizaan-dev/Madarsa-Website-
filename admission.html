@@ -197,6 +197,25 @@
             </div>
           </div>
         </form>
+
+        <section class="card card--arch reveal" style="margin-top:2rem;">
+          <h2 style="margin-top:0;">Track Existing Admission Application</h2>
+          <p class="card__text">Already applied? Enter your Admission Reference Number (e.g., <code>NQA-ADM-0001</code>) and registered email or phone number to check status.</p>
+          <form id="track-admission-form" class="form-grid" novalidate>
+            <div class="form-group">
+              <label for="track-adm-code" class="form-label">Admission Reference #*</label>
+              <input id="track-adm-code" name="admissionCode" class="form-control" placeholder="NQA-ADM-0001" required>
+            </div>
+            <div class="form-group">
+              <label for="track-adm-contact" class="form-label">Registered Email or Phone*</label>
+              <input id="track-adm-contact" name="contact" class="form-control" placeholder="Email or 10-digit phone" required>
+            </div>
+            <div class="form-group form-group--full">
+              <button type="submit" class="btn btn--outline">Check Admission Status</button>
+            </div>
+          </form>
+          <div id="track-admission-result" style="margin-top:1rem;"></div>
+        </section>
       </div>
     </section>
   </main>
