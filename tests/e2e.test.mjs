@@ -634,7 +634,9 @@ test('6. Advanced LMS: QR ID & certificate verification, timetable conflicts, ad
 
   // 1) Student overview includes Digital ID Card & sanitized assignedTeachers (no phone/email/whatsapp)
   const stusRes = await admin.req('/api/admin-users?resource=students');
-  const activeStu = stusRes.data.students.find((s) => s.status === 'active' && s.batch_id && s.user_id);
+  const activeStu = stusRes.data.students.find(
+    (s) => s.status === 'active' && s.batch_id && s.user_id && s.email?.endsWith('.demo@noorequraan.academy') && s.student_code !== 'NQA-STU-0001'
+  );
   assert.ok(activeStu);
 
   const stuClient = new CookieClient();
@@ -769,7 +771,9 @@ test('6. Advanced LMS: QR ID & certificate verification, timetable conflicts, ad
   // 7) Teacher creates True/False exam -> Student saves draft -> Student submits & auto-grades True/False
   const tchList = await admin.req('/api/admin-users?resource=teachers');
   const assignedTch = tchList.data.teachers.find((t) => t.id === firstBatch.teacher_id) || tchList.data.teachers.find((t) => t.user_id);
-  const stuSameBatch = stusRes.data.students.find((s) => s.batch_id === firstBatch.id && s.status === 'active');
+  const stuSameBatch = stusRes.data.students.find(
+    (s) => s.batch_id === firstBatch.id && s.status === 'active' && s.email?.endsWith('.demo@noorequraan.academy') && s.student_code !== 'NQA-STU-0001'
+  );
   if (assignedTch && stuSameBatch) {
     const tchClient = new CookieClient();
     await tchClient.req('/api/auth?action=login', {

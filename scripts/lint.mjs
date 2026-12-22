@@ -45,10 +45,10 @@ for (const jsonFile of ['package.json', 'vercel.json']) {
   }
 }
 
-// Check frontend js/ never references SUPABASE_SERVICE_ROLE_KEY or RAZORPAY_KEY_SECRET
+// Check frontend js/ never references server-only secrets
 for (const file of walk('js')) {
   const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
-  if (text.includes('SERVICE_ROLE') || text.includes('RAZORPAY_KEY_SECRET')) {
+  if (text.includes('SERVICE_ROLE') || text.includes('SUPABASE_SECRET_KEY') || text.includes('RAZORPAY_KEY_SECRET')) {
     errors += 1;
     console.error(`Security violation: server secret referenced in frontend file ${file}`);
   }

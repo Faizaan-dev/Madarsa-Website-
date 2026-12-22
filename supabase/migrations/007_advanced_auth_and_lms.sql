@@ -132,27 +132,154 @@ ALTER TABLE public.exam_attempts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.certificates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.student_feedback ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY user_sessions_self ON public.user_sessions FOR SELECT
-  USING (user_id = auth.uid() OR public.is_super_admin());
-CREATE POLICY login_activity_admin ON public.login_activity FOR SELECT
-  USING (public.is_super_admin() OR user_id = auth.uid());
-CREATE POLICY teacher_permissions_select ON public.teacher_permissions FOR SELECT
-  USING (public.is_super_admin() OR teacher_id = public.current_teacher_id());
-CREATE POLICY teacher_permissions_admin ON public.teacher_permissions FOR ALL
+REVOKE ALL ON public.user_sessions FROM anon;
+REVOKE ALL ON public.login_activity FROM anon;
+REVOKE ALL ON public.teacher_permissions FROM anon;
+REVOKE ALL ON public.exam_questions FROM anon;
+REVOKE ALL ON public.exam_attempts FROM anon;
+REVOKE ALL ON public.certificates FROM anon;
+REVOKE ALL ON public.student_feedback FROM anon;
+
+DROP POLICY IF EXISTS user_sessions_self ON public.user_sessions;
+CREATE POLICY user_sessions_self ON public.user_sessions FOR SELECT TO authenticated
+  USING ((user_id = auth.uid() AND public.is_active_user()) OR public.is_super_admin());
+
+DROP POLICY IF EXISTS user_sessions_admin_all ON public.user_sessions;
+CREATE POLICY user_sessions_admin_all ON public.user_sessions FOR ALL TO authenticated
   USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
-CREATE POLICY exam_questions_select ON public.exam_questions FOR SELECT
-  USING (public.is_super_admin() OR EXISTS (SELECT 1 FROM public.tests t WHERE t.id = test_id AND (public.teacher_owns_batch(t.batch_id) OR public.student_in_batch(t.batch_id))));
-CREATE POLICY exam_questions_write ON public.exam_questions FOR ALL
-  USING (public.is_super_admin() OR EXISTS (SELECT 1 FROM public.tests t WHERE t.id = test_id AND public.teacher_owns_batch(t.batch_id)));
-CREATE POLICY exam_attempts_select ON public.exam_attempts FOR SELECT
-  USING (public.is_super_admin() OR student_id = public.current_student_id() OR EXISTS (SELECT 1 FROM public.tests t WHERE t.id = test_id AND public.teacher_owns_batch(t.batch_id)));
-CREATE POLICY exam_attempts_insert ON public.exam_attempts FOR INSERT
-  WITH CHECK (student_id = public.current_student_id());
-CREATE POLICY certificates_select ON public.certificates FOR SELECT
-  USING (public.is_super_admin() OR (student_id = public.current_student_id() AND status = 'issued'));
-CREATE POLICY certificates_admin ON public.certificates FOR ALL
+
+DROP POLICY IF EXISTS login_activity_admin ON public.login_activity;
+CREATE POLICY login_activity_admin ON public.login_activity FOR SELECT TO authenticated
+  USING (public.is_super_admin() OR (user_id = auth.uid() AND public.is_active_user()));
+
+DROP POLICY IF EXISTS login_activity_admin_write ON public.login_activity;
+CREATE POLICY login_activity_admin_write ON public.login_activity FOR ALL TO authenticated
   USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
-CREATE POLICY student_feedback_select ON public.student_feedback FOR SELECT
-  USING (public.is_super_admin() OR student_id = public.current_student_id());
-CREATE POLICY student_feedback_insert ON public.student_feedback FOR INSERT
-  WITH CHECK (student_id = public.current_student_id());
+
+DROP POLICY IF EXISTS teacher_permissions_select ON public.teacher_permissions;
+CREATE POLICY teacher_permissions_select ON public.teacher_permissions FOR SELECT TO authenticated
+  USING (public.is_super_admin() OR (public.is_active_user() AND teacher_id = public.current_teacher_id()));
+
+DROP POLICY IF EXISTS teacher_permissions_admin ON public.teacher_permissions;
+CREATE POLICY teacher_permissions_admin ON public.teacher_permissions FOR ALL TO authenticated
+  USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
+
+-- Admins and assigned teachers only; students read sanitized questions via server-side API
+DROP POLICY IF EXISTS exam_questions_select ON public.exam_questions;
+CREATE POLICY exam_questions_select ON public.exam_questions FOR SELECT TO authenticated
+  USING (
+    public.is_super_admin()
+    OR (
+      public.is_active_user()
+      AND EXISTS (
+        SELECT 1 FROM public.tests t
+        WHERE t.id = test_id AND public.teacher_owns_batch(t.batch_id)
+      )
+    )
+  );
+
+DROP POLICY IF EXISTS exam_questions_write ON public.exam_questions;
+CREATE POLICY exam_questions_write ON public.exam_questions FOR ALL TO authenticated
+  USING (
+    public.is_super_admin()
+    OR (
+      public.is_active_user()
+      AND EXISTS (SELECT 1 FROM public.tests t WHERE t.id = test_id AND public.teacher_owns_batch(t.batch_id))
+    )
+  )
+  WITH CHECK (
+    public.is_super_admin()
+    OR (
+      public.is_active_user()
+      AND EXISTS (SELECT 1 FROM public.tests t WHERE t.id = test_id AND public.teacher_owns_batch(t.batch_id))
+    )
+  );
+
+DROP POLICY IF EXISTS exam_attempts_select ON public.exam_attempts;
+CREATE POLICY exam_attempts_select ON public.exam_attempts FOR SELECT TO authenticated
+  USING (
+    public.is_super_admin()
+    OR (public.is_active_user() AND student_id = public.current_student_id())
+    OR (
+      public.is_active_user()
+      AND EXISTS (
+        SELECT 1 FROM public.tests t
+        WHERE t.id = test_id
+          AND public.teacher_owns_batch(t.batch_id)
+          AND public.student_belongs_to_batch(public.exam_attempts.student_id, t.batch_id)
+      )
+    )
+  );
+
+DROP POLICY IF EXISTS exam_attempts_insert ON public.exam_attempts;
+CREATE POLICY exam_attempts_insert ON public.exam_attempts FOR INSERT TO authenticated
+  WITH CHECK (
+    public.is_active_user()
+    AND student_id = public.current_student_id()
+    AND status IN ('In Progress', 'Submitted')
+    AND auto_score = 0
+    AND manual_score = 0
+    AND total_score = 0
+    AND evaluated_by IS NULL
+    AND evaluated_at IS NULL
+    AND EXISTS (
+      SELECT 1 FROM public.tests t
+      WHERE t.id = test_id AND public.student_in_batch(t.batch_id)
+    )
+  );
+
+DROP POLICY IF EXISTS exam_attempts_teacher_admin_update ON public.exam_attempts;
+CREATE POLICY exam_attempts_teacher_admin_update ON public.exam_attempts FOR UPDATE TO authenticated
+  USING (
+    public.is_super_admin()
+    OR (
+      public.is_active_user()
+      AND EXISTS (
+        SELECT 1 FROM public.tests t
+        WHERE t.id = test_id
+          AND public.teacher_owns_batch(t.batch_id)
+          AND public.student_belongs_to_batch(public.exam_attempts.student_id, t.batch_id)
+      )
+    )
+  )
+  WITH CHECK (
+    public.is_super_admin()
+    OR (
+      public.is_active_user()
+      AND EXISTS (
+        SELECT 1 FROM public.tests t
+        WHERE t.id = test_id
+          AND public.teacher_owns_batch(t.batch_id)
+          AND public.student_belongs_to_batch(public.exam_attempts.student_id, t.batch_id)
+      )
+    )
+  );
+
+DROP POLICY IF EXISTS certificates_select ON public.certificates;
+CREATE POLICY certificates_select ON public.certificates FOR SELECT TO authenticated
+  USING (
+    public.is_super_admin()
+    OR (public.is_active_user() AND student_id = public.current_student_id() AND status = 'issued')
+  );
+
+DROP POLICY IF EXISTS certificates_admin ON public.certificates;
+CREATE POLICY certificates_admin ON public.certificates FOR ALL TO authenticated
+  USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
+
+DROP POLICY IF EXISTS student_feedback_select ON public.student_feedback;
+CREATE POLICY student_feedback_select ON public.student_feedback FOR SELECT TO authenticated
+  USING (public.is_super_admin() OR (public.is_active_user() AND student_id = public.current_student_id()));
+
+DROP POLICY IF EXISTS student_feedback_insert ON public.student_feedback;
+CREATE POLICY student_feedback_insert ON public.student_feedback FOR INSERT TO authenticated
+  WITH CHECK (
+    public.is_active_user()
+    AND student_id = public.current_student_id()
+    AND status = 'New'
+    AND admin_response IS NULL
+    AND responded_by IS NULL
+  );
+
+DROP POLICY IF EXISTS student_feedback_admin ON public.student_feedback;
+CREATE POLICY student_feedback_admin ON public.student_feedback FOR ALL TO authenticated
+  USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());

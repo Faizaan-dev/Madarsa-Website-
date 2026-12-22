@@ -85,7 +85,12 @@ ALTER TABLE public.student_feedback ADD COLUMN IF NOT EXISTS batch_id UUID REFER
 
 -- RLS on digital_id_cards
 ALTER TABLE public.digital_id_cards ENABLE ROW LEVEL SECURITY;
-CREATE POLICY digital_id_cards_select ON public.digital_id_cards FOR SELECT
-  USING (public.is_super_admin() OR student_id = public.current_student_id());
-CREATE POLICY digital_id_cards_admin ON public.digital_id_cards FOR ALL
+REVOKE ALL ON public.digital_id_cards FROM anon;
+
+DROP POLICY IF EXISTS digital_id_cards_select ON public.digital_id_cards;
+CREATE POLICY digital_id_cards_select ON public.digital_id_cards FOR SELECT TO authenticated
+  USING (public.is_super_admin() OR (public.is_active_user() AND student_id = public.current_student_id()));
+
+DROP POLICY IF EXISTS digital_id_cards_admin ON public.digital_id_cards;
+CREATE POLICY digital_id_cards_admin ON public.digital_id_cards FOR ALL TO authenticated
   USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
